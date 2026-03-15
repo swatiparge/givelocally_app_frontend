@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../providers/providers.dart';
 import '../../providers/chat_provider.dart';
-import 'chat_screen.dart';
+import '../../routes/app_router.dart';
 
 class ChatListScreen extends ConsumerStatefulWidget {
   const ChatListScreen({super.key});
@@ -15,6 +15,16 @@ class ChatListScreen extends ConsumerStatefulWidget {
 class _ChatListScreenState extends ConsumerState<ChatListScreen> {
   String _selectedFilter = 'All';
   final List<String> _filters = ['All', 'Donating', 'Receiving'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(chatListProvider.notifier).ensureStarted();
+      }
+    });
+  }
 
   String _getApiFilter(String uiFilter) {
     switch (uiFilter) {
@@ -224,16 +234,11 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     return InkWell(
       onTap: () {
         if (donationId != null) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ChatScreen(
-                donationId: donationId,
-                itemName: title,
-                itemImage: imageUrl,
-                requesterId: navRequesterId,
-              ),
-            ),
+          context.goToChat(
+            donationId: donationId,
+            itemName: title,
+            itemImage: imageUrl,
+            requesterId: navRequesterId,
           );
         }
       },

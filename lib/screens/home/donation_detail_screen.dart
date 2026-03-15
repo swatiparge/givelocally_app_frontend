@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../providers/auth_provider.dart';
 import '../../routes/app_router.dart';
-import '../chat/chat_screen.dart';
 
 class DonationDetailScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> donation;
@@ -563,16 +561,11 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                   onTap: () {
                     final id = _id;
                     if (id != null) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ChatScreen(
-                            donationId: id,
-                            itemName: (d['title'] ?? 'Item').toString(),
-                            itemImage: images.isNotEmpty ? images.first : null,
-                            requesterId: currentUserId,
-                          ),
-                        ),
+                      context.goToChat(
+                        donationId: id,
+                        itemName: (d['title'] ?? 'Item').toString(),
+                        itemImage: images.isNotEmpty ? images.first : null,
+                        requesterId: currentUserId,
                       );
                     }
                   },
@@ -610,10 +603,7 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                       ),
                     ),
                     onPressed: () {
-                      context.push(
-                        AppRouter.reserveItem,
-                        extra: widget.donation,
-                      );
+                      context.goToReserveItem(widget.donation);
                     },
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,

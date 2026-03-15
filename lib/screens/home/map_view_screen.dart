@@ -248,7 +248,7 @@ class _MapViewScreenState extends State<MapViewScreen> {
   void _onRequestButtonPressed(dynamic item) {
     debugPrint('Request button pressed for: ${item['title']}');
     if (context.mounted) {
-      context.push(AppRouter.donationDetail, extra: item);
+      context.goToDonationDetail(Map<String, dynamic>.from(item as Map));
     }
   }
 

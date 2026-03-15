@@ -47,13 +47,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
   void initState() {
     super.initState();
     _detectAndSetLocation();
-    // Initialize chat provider to start polling for messages
-    // This ensures unread counts and chat list stay synchronized
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(chatListProvider.notifier).loadChats();
-      }
-    });
   }
 
   Future<void> _detectAndSetLocation() async {

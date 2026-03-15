@@ -53,22 +53,24 @@ class ChatListNotifier
   final Ref _ref;
   Timer? _refreshTimer;
   String _currentFilter = 'all';
+  bool _started = false;
 
-  ChatListNotifier(this._ref) : super(const AsyncValue.loading()) {
-    _init();
-  }
+  ChatListNotifier(this._ref) : super(const AsyncValue.loading());
 
   String get currentFilter => _currentFilter;
 
-  void _init() {
-    loadChats();
+  void ensureStarted() {
+    if (_started) return;
+    _started = true;
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 10),
       (_) => refreshChats(),
     );
+    Future.microtask(() => loadChats(filter: _currentFilter));
   }
 
   Future<void> loadChats({String filter = 'all'}) async {
+    ensureStarted();
     _currentFilter = filter;
     state = const AsyncValue.loading();
     await _fetchChats();

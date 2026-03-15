@@ -21,6 +21,85 @@ import '../services/fcm_service.dart';
 // Export for convenience
 export '../services/fcm_service.dart';
 
+class DonationRouteExtra {
+  const DonationRouteExtra(this.donation);
+
+  final Map<String, dynamic> donation;
+
+  static DonationRouteExtra? fromExtra(Object? extra) {
+    if (extra is DonationRouteExtra) return extra;
+    if (extra is Map) return DonationRouteExtra(Map<String, dynamic>.from(extra));
+    return null;
+  }
+}
+
+class ViewAllDonationsRouteExtra {
+  const ViewAllDonationsRouteExtra({
+    required this.title,
+    required this.category,
+    this.categories,
+    required this.lat,
+    required this.lng,
+  });
+
+  final String title;
+  final String category;
+  final List<String>? categories;
+  final double lat;
+  final double lng;
+
+  static ViewAllDonationsRouteExtra? fromExtra(Object? extra) {
+    if (extra is ViewAllDonationsRouteExtra) return extra;
+    if (extra is! Map) return null;
+
+    final map = Map<String, dynamic>.from(extra);
+    final lat = (map['lat'] as num?)?.toDouble();
+    final lng = (map['lng'] as num?)?.toDouble();
+
+    if (lat == null || lng == null) return null;
+
+    return ViewAllDonationsRouteExtra(
+      title: map['title']?.toString() ?? 'Donations',
+      category: map['category']?.toString() ?? '',
+      categories: (map['categories'] as List?)?.map((e) => e.toString()).toList(),
+      lat: lat,
+      lng: lng,
+    );
+  }
+}
+
+class ChatRouteExtra {
+  const ChatRouteExtra({
+    required this.donationId,
+    required this.itemName,
+    this.itemImage,
+    this.requesterId,
+  });
+
+  final String donationId;
+  final String itemName;
+  final String? itemImage;
+  final String? requesterId;
+
+  static ChatRouteExtra? fromExtra(Object? extra, {String? fallbackDonationId}) {
+    if (extra is ChatRouteExtra) return extra;
+    if (extra is! Map) return null;
+
+    final map = Map<String, dynamic>.from(extra);
+    final donationId =
+        map['donationId']?.toString() ?? fallbackDonationId ?? '';
+
+    if (donationId.isEmpty) return null;
+
+    return ChatRouteExtra(
+      donationId: donationId,
+      itemName: map['itemName']?.toString() ?? 'Item',
+      itemImage: map['itemImage']?.toString(),
+      requesterId: map['requesterId']?.toString(),
+    );
+  }
+}
+
 /// Provider for the GoRouter instance
 final routerProvider = Provider<GoRouter>((ref) {
   // Use ref.read instead of ref.watch to prevent re-creating the GoRouter instance
@@ -102,7 +181,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRouter.viewAllDonations,
         name: 'viewAllDonations',
         builder: (context, state) {
-          final args = state.extra as Map<String, dynamic>?;
+          final args = ViewAllDonationsRouteExtra.fromExtra(state.extra);
           if (args == null) {
             return const Scaffold(
               body: Center(
@@ -111,11 +190,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             );
           }
           return ViewAllDonationsScreen(
-            title: args['title'] ?? 'Donations',
-            category: args['category'] ?? '',
-            categories: args['categories'] as List<String>?,
-            lat: args['lat'] as double,
-            lng: args['lng'] as double,
+            title: args.title,
+            category: args.category,
+            categories: args.categories,
+            lat: args.lat,
+            lng: args.lng,
           );
         },
       ),
@@ -128,17 +207,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRouter.chat,
         name: 'chat',
         builder: (context, state) {
-          final args = state.extra as Map<String, dynamic>?;
+          final args = ChatRouteExtra.fromExtra(
+            state.extra,
+            fallbackDonationId: state.pathParameters['donationId'],
+          );
           if (args == null) {
             return const Scaffold(
               body: Center(child: Text('Chat: Missing parameters')),
             );
           }
           return ChatScreen(
-            donationId: args['donationId'] ?? '',
-            itemName: args['itemName'] ?? 'Item',
-            itemImage: args['itemImage'],
-            requesterId: args['requesterId'],
+            donationId: args.donationId,
+            itemName: args.itemName,
+            itemImage: args.itemImage,
+            requesterId: args.requesterId,
           );
         },
       ),
@@ -146,26 +228,26 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRouter.donationDetail,
         name: 'donationDetail',
         builder: (context, state) {
-          final donation = state.extra as Map<String, dynamic>?;
+          final donation = DonationRouteExtra.fromExtra(state.extra);
           if (donation == null) {
             return const Scaffold(
               body: Center(child: Text('Donation data not found')),
             );
           }
-          return DonationDetailScreen(donation: donation);
+          return DonationDetailScreen(donation: donation.donation);
         },
       ),
       GoRoute(
         path: AppRouter.reserveItem,
         name: 'reserveItem',
         builder: (context, state) {
-          final donation = state.extra as Map<String, dynamic>?;
+          final donation = DonationRouteExtra.fromExtra(state.extra);
           if (donation == null) {
             return const Scaffold(
               body: Center(child: Text('Donation data not found')),
             );
           }
-          return ReserveItemScreen(donation: donation);
+          return ReserveItemScreen(donation: donation.donation);
         },
       ),
     ],
@@ -228,11 +310,11 @@ extension GoRouterContext on BuildContext {
   }
 
   void goToDonationDetail(Map<String, dynamic> donation) {
-    push(AppRouter.donationDetail, extra: donation);
+    push(AppRouter.donationDetail, extra: DonationRouteExtra(donation));
   }
 
   void goToReserveItem(Map<String, dynamic> donation) {
-    push(AppRouter.reserveItem, extra: donation);
+    push(AppRouter.reserveItem, extra: DonationRouteExtra(donation));
   }
 
   void goToViewAll({
@@ -244,13 +326,13 @@ extension GoRouterContext on BuildContext {
   }) {
     push(
       AppRouter.viewAllDonations,
-      extra: {
-        'title': title,
-        'category': category,
-        'categories': categories,
-        'lat': lat,
-        'lng': lng,
-      },
+      extra: ViewAllDonationsRouteExtra(
+        title: title,
+        category: category,
+        categories: categories,
+        lat: lat,
+        lng: lng,
+      ),
     );
   }
 
@@ -264,12 +346,12 @@ extension GoRouterContext on BuildContext {
   }) {
     push(
       AppRouter.chat.replaceFirst(':donationId', donationId),
-      extra: {
-        'donationId': donationId,
-        'itemName': itemName,
-        'itemImage': itemImage,
-        'requesterId': requesterId,
-      },
+      extra: ChatRouteExtra(
+        donationId: donationId,
+        itemName: itemName,
+        itemImage: itemImage,
+        requesterId: requesterId,
+      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import UIKit
 import Flutter
 import Firebase
 import FirebaseMessaging
+import GoogleMaps
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -10,8 +11,13 @@ import FirebaseMessaging
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     FirebaseApp.configure()
-    
-    GMSServices.provideAPIKey("AIzaSyDo1Ff1v46Nivfj0KKbLdW4cCSgi-0cVBw")
+
+    if let mapsApiKey = Bundle.main.object(forInfoDictionaryKey: "GOOGLE_MAPS_API_KEY") as? String,
+      !mapsApiKey.isEmpty {
+      GMSServices.provideAPIKey(mapsApiKey)
+    } else {
+      assertionFailure("Missing GOOGLE_MAPS_API_KEY in Info.plist")
+    }
     
     // CRITICAL: Enable FCM notifications
     if #available(iOS 10.0, *) {

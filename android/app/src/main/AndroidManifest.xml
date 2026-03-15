@@ -45,7 +45,7 @@
             android:value="2" />
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyDo1Ff1v46Nivfj0KKbLdW4cCSgi-0cVBw" />
+            android:value="${GOOGLE_MAPS_API_KEY}" />
 
         <!-- Set default icon and color for notifications -->
         <meta-data
