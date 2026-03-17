@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,6 +68,12 @@ class FcmService {
 
   Future<void> initialize() async {
     debugPrint('FCM: Initializing...');
+
+    if (kIsWeb) {
+      _isAvailable = false;
+      debugPrint('ℹ️ FCM: Skipping initialization on web');
+      return;
+    }
 
     try {
       // 1. Initialize local notifications

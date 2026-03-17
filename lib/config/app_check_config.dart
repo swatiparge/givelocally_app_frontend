@@ -1,5 +1,6 @@
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:flutter/foundation.dart';
+import 'environment.dart';
 
 /// App Check Configuration
 ///
@@ -9,12 +10,44 @@ class AppCheckConfig {
   static bool _isInitialized = false;
   static bool get isInitialized => _isInitialized;
 
-  static Future<void> initialize() async {
+  static Future<bool> initialize() async {
     try {
-      if (kDebugMode) {
+      if (kIsWeb) {
+        final siteKey = Environment.webAppCheckSiteKey.trim();
+        final provider = Environment.webAppCheckProvider.trim().toLowerCase();
+        if (siteKey.isEmpty) {
+          _isInitialized = false;
+          debugPrint(
+            '⚠️ App Check: WEB_APP_CHECK_SITE_KEY is missing. '
+            'Web App Check was skipped and phone auth may fail if App Check '
+            'enforcement is enabled in Firebase.',
+          );
+          return false;
+        }
+
+        final webProvider = provider == 'v3'
+            ? ReCaptchaV3Provider(siteKey)
+            : ReCaptchaEnterpriseProvider(siteKey);
+
+        await FirebaseAppCheck.instance
+            .activate(
+              providerWeb: webProvider,
+            )
+            .timeout(
+              const Duration(seconds: 15),
+              onTimeout: () {
+                debugPrint('⚠️ App Check: Activation timed out');
+                throw TimeoutException('App Check activation timeout');
+              },
+            );
+        debugPrint('✅ App Check: Web provider = $provider');
+      } else if (kDebugMode) {
         // Development: Use debug provider with longer timeout for first-time handshake
         await FirebaseAppCheck.instance
-            .activate(androidProvider: AndroidProvider.debug)
+            .activate(
+              providerAndroid: const AndroidDebugProvider(),
+              providerApple: const AppleDebugProvider(),
+            )
             .timeout(
               const Duration(seconds: 15),
               onTimeout: () {
@@ -39,7 +72,9 @@ class AppCheckConfig {
         // Production/Internal Testing: Use Play Integrity
         await FirebaseAppCheck.instance
             .activate(
-              androidProvider: AndroidProvider.playIntegrity,
+              providerAndroid: const AndroidPlayIntegrityProvider(),
+              providerApple:
+                  const AppleAppAttestWithDeviceCheckFallbackProvider(),
             )
             .timeout(
               const Duration(seconds: 10),
@@ -52,9 +87,11 @@ class AppCheckConfig {
 
       _isInitialized = true;
       debugPrint('✅ App Check: Initialized successfully');
+      return true;
     } catch (e) {
       _isInitialized = false;
       debugPrint('⚠️ App Check: Initialization failed: $e');
+      return false;
     }
   }
 }

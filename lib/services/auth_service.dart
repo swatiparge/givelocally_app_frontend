@@ -139,7 +139,16 @@ class AuthService extends ChangeNotifier {
           debugPrint('❌ Firebase Auth failed: ${e.code} - ${e.message}');
 
           // Check if we should fallback to Twilio
-          if (e.code == 'too-many-requests' ||
+          if (e.code == 'firebase-app-check-token-is-invalid') {
+            final message = kIsWeb
+                ? 'Web App Check is not configured correctly. Run with '
+                    'WEB_APP_CHECK_SITE_KEY set to your Firebase App Check '
+                    'reCAPTCHA v3 site key.'
+                : (e.message ?? 'App Check token is invalid.');
+            _setError(message);
+            _setLoading(false);
+            if (!sendCompleter.isCompleted) sendCompleter.complete(false);
+          } else if (e.code == 'too-many-requests' ||
               e.code == 'quota-exceeded' ||
               e.code == 'network-request-failed' ||
               e.code == 'app-not-authorized' ||

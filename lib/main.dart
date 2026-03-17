@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,23 +46,6 @@ Future<void> main() async {
     final prefs = await SharedPreferences.getInstance();
     debugPrint('✅ Step 3: SharedPreferences initialized');
 
-    // Initialize App Check
-    await AppCheckConfig.initialize();
-    debugPrint('✅ Step 4: App Check initialized');
-
-    // Initialize FCM with error handling (non-blocking)
-    try {
-      await FcmService().initialize().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () {
-          debugPrint('⚠️ Step 5: FCM initialization timed out');
-        },
-      );
-      debugPrint('✅ Step 5: FCM initialized');
-    } catch (e) {
-      debugPrint('⚠️ Step 5: FCM failed (non-fatal): $e');
-    }
-
     debugPrint('✅ Step 6: Starting app...');
     runApp(
       ProviderScope(
@@ -69,6 +54,8 @@ Future<void> main() async {
       ),
     );
     debugPrint('✅ Step 7: App started successfully');
+
+    unawaited(_initializeBackgroundServices());
   } catch (e, stackTrace) {
     debugPrint('🔥 FATAL ERROR: $e');
     debugPrint('Stack: $stackTrace');
@@ -98,6 +85,34 @@ Future<void> main() async {
         ),
       ),
     );
+  }
+}
+
+Future<void> _initializeBackgroundServices() async {
+  // Keep app launch responsive on iOS by avoiding slow native SDK work
+  // before the first Flutter frame is rendered.
+  final appCheckReady = await AppCheckConfig.initialize();
+  if (appCheckReady) {
+    debugPrint('✅ Step 4: App Check initialized');
+  } else {
+    debugPrint('⚠️ Step 4: App Check not active on this platform/config');
+  }
+
+  if (kIsWeb) {
+    debugPrint('ℹ️ Step 5: FCM skipped on web');
+    return;
+  }
+
+  try {
+    await FcmService().initialize().timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        debugPrint('⚠️ Step 5: FCM initialization timed out');
+      },
+    );
+    debugPrint('✅ Step 5: FCM initialized');
+  } catch (e) {
+    debugPrint('⚠️ Step 5: FCM failed (non-fatal): $e');
   }
 }
 

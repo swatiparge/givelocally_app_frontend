@@ -33,6 +33,13 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    if (window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1') {
+      self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      console.info('Firebase App Check debug mode enabled for localhost.');
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
