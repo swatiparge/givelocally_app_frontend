@@ -123,6 +123,13 @@ class _LocationPickerState extends State<LocationPicker> {
         });
         _moveCameraTo(_currentCenter!);
         _fetchAddress();
+      } else if (mounted) {
+        // GPS unavailable – fall back to a sensible default so the map shows.
+        const fallback = LatLng(17.385044, 78.486671);
+        setState(() {
+          _currentCenter = fallback;
+        });
+        _moveCameraTo(fallback);
       }
     } else {
       _fetchAddress();
@@ -138,10 +145,16 @@ class _LocationPickerState extends State<LocationPicker> {
   }
 
   void _onCameraMove(CameraPosition position) {
-    setState(() {
-      _currentCenter = position.target;
+    // CRITICAL: Removed setState from here.
+    // Calling setState 60 times per second during map dragging causes massive lag.
+    // We update the local variable only; the interactive pin is centered via the Stack.
+    _currentCenter = position.target;
+    
+    if (_isDetected) {
       _isDetected = false;
-    });
+      // We only rebuild once when detection is lost to ensure UI state is synced.
+      setState(() {});
+    }
   }
 
   Future<void> _fetchAddress() async {
@@ -153,15 +166,24 @@ class _LocationPickerState extends State<LocationPicker> {
       final placemarks = await placemarkFromCoordinates(
         _currentCenter!.latitude,
         _currentCenter!.longitude,
-      );
+      ).timeout(const Duration(seconds: 4));
 
       if (placemarks.isNotEmpty && mounted) {
         final place = placemarks.first;
+        
+        // Exact location name logic (Landmark > SubLocality > Locality)
         final area = place.subLocality?.isNotEmpty == true
             ? place.subLocality!
-            : (place.locality ?? "Unknown Area");
-        final fullAddress =
-            "${place.name}, ${place.locality}, ${place.postalCode}";
+            : (place.thoroughfare?.isNotEmpty == true 
+                ? place.thoroughfare! 
+                : (place.locality ?? "Selected Location"));
+        
+        final fullAddress = <String>[
+          if (place.name != null && place.name != place.subLocality) place.name!,
+          if (place.subLocality != null) place.subLocality!,
+          if (place.locality != null) place.locality!,
+          if (place.postalCode != null) place.postalCode!,
+        ].where((e) => e.isNotEmpty).join(", ");
 
         setState(() {
           _area = area;
@@ -173,8 +195,8 @@ class _LocationPickerState extends State<LocationPicker> {
       debugPrint("Geocoding error: $e");
       if (mounted) {
         setState(() {
-          _address = null;
-          _area = "Custom Location";
+          _address = "Custom Location";
+          _area = "Custom Area";
           _isLoadingAddress = false;
         });
       }
@@ -194,15 +216,19 @@ class _LocationPickerState extends State<LocationPicker> {
   }
 
   Future<void> _useCurrentLocation() async {
+    // Show immediate loading feedback
+    setState(() => _isLoadingAddress = true);
+    
     final position = await GeolocationService.getCurrentPosition();
     if (position != null && mounted) {
       final location = LatLng(position.latitude, position.longitude);
-      setState(() {
-        _currentCenter = location;
-        _isDetected = true;
-      });
+      _currentCenter = location;
+      _isDetected = true;
+      
       _moveCameraTo(location);
       await _fetchAddress();
+    } else if (mounted) {
+      setState(() => _isLoadingAddress = false);
     }
   }
 
@@ -277,12 +303,13 @@ class _LocationPickerState extends State<LocationPicker> {
       onCameraIdle: () {
         _debounceTimer?.cancel();
         _debounceTimer =
-            Timer(const Duration(milliseconds: 450), _fetchAddress);
+            Timer(const Duration(milliseconds: 350), _fetchAddress);
       },
       myLocationEnabled: true,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
       mapToolbarEnabled: false,
+      compassEnabled: false,
       mapType: MapType.normal,
     );
   }

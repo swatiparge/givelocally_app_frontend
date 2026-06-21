@@ -10,8 +10,11 @@ import 'providers/preferences_provider.dart';
 import 'firebase_options.dart';
 import 'widgets/notification_listener_widget.dart';
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load(fileName: ".env");
   debugPrint('✅ Step 1: WidgetsBinding initialized');
 
   try {

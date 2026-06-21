@@ -30,12 +30,27 @@ class GeolocationService {
   }
 
   /// Gets the current position of the device.
+  /// Tries to return last known position first for speed, then high accuracy.
   static Future<Position?> getCurrentPosition() async {
     bool hasPermission = await checkAndRequestPermission();
     if (!hasPermission) return null;
 
-    return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-    );
+    try {
+      // 1. Try to get last known position first (fastest)
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) {
+        // Return last known immediately for fast UI feedback
+        // The calling widget can then call this again for high accuracy if needed
+        return lastKnown;
+      }
+
+      // 2. Otherwise get high accuracy position (slower but precise)
+      return await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.best,
+        timeLimit: const Duration(seconds: 10),
+      );
+    } catch (e) {
+      return null;
+    }
   }
 }

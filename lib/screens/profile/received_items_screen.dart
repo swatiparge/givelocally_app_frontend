@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'pickup_code_screen.dart';
 import '../chat/chat_screen.dart';
 
@@ -179,7 +182,8 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final uid = ref.watch(userIdProvider);
+    // Fallback to FirebaseAuth if Riverpod provider is slow/null
+    final uid = ref.watch(userIdProvider) ?? FirebaseAuth.instance.currentUser?.uid;
 
     debugPrint("DEBUG: ReceivedItemsScreen build() called. User ID: $uid");
 
@@ -225,13 +229,22 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
         ),
       ),
       body: uid == null
-          ? const Center(
+          ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text("Waiting for authentication..."),
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  const Text("Waiting for authentication..."),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                         _loadData();
+                      });
+                    },
+                    child: const Text("Retry"),
+                  ),
                 ],
               ),
             )
@@ -416,10 +429,9 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
         data['transaction_id'] ??
         data['documentId'];
 
-    debugPrint("DEBUG: Transaction data keys: ${data.keys.toList()}");
-    debugPrint("DEBUG: Transaction ID: $transactionId");
-    debugPrint("DEBUG: Image URL: $imageUrl");
-    debugPrint("DEBUG: Full data: $data");
+    if (kDebugMode) {
+      debugPrint("DEBUG: Transaction ID: $transactionId");
+    }
 
     // Status handling based on screenshot
     final rawStatus =
@@ -462,12 +474,13 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
                 child: imageUrl.isNotEmpty && imageUrl.startsWith('http')
-                    ? Image.network(
-                        imageUrl,
+                    ? CachedNetworkImage(
+                        imageUrl: imageUrl,
                         width: 80,
                         height: 80,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
+                        memCacheWidth: 160,
+                        errorWidget: (context, error, stackTrace) =>
                             _buildImagePlaceholder(data['category']),
                       )
                     : _buildImagePlaceholder(data['category']),
@@ -568,8 +581,9 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
           const SizedBox(height: 16),
           Row(
             children: [
-              // Chat Button
-              Expanded(
+              // Chat Button - Compact size to fit both buttons
+              SizedBox(
+                width: 70,
                 child: OutlinedButton.icon(
                   onPressed: () {
                     final chatDonationId =
@@ -605,8 +619,8 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
                       ),
                     );
                   },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                  label: const Text("Chat"),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                  label: const Text("Chat", style: TextStyle(fontSize: 13)),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     side: BorderSide(color: Colors.grey.shade300),
@@ -618,6 +632,7 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
               ),
               if (isPending) ...[
                 const SizedBox(width: 12),
+                // View Pickup Code Button - Expanded to take more space
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () {
@@ -690,12 +705,13 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
         imageUrl.startsWith('http')) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: Image.network(
-          imageUrl,
+        child: CachedNetworkImage(
+          imageUrl: imageUrl,
           width: 32,
           height: 32,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _buildFallbackIcon(category),
+          memCacheWidth: 64,
+          errorWidget: (_, __, ___) => _buildFallbackIcon(category),
         ),
       );
     }

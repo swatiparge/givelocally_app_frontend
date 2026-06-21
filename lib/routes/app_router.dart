@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/auth_provider.dart';
 import '../screens/auth/splash_screen.dart';
 import '../screens/home/home_screen.dart';
@@ -8,6 +10,8 @@ import '../screens/donation/food_donation_screen.dart';
 import '../screens/donation/appliances_donation_screen.dart';
 import '../screens/donation/blood_request_screen.dart';
 import '../screens/donation/stationery_donation_screen.dart';
+import '../screens/donation/clothes_donation_screen.dart';
+import '../screens/donation/toys_donation_screen.dart';
 import '../screens/home/donation_detail_screen.dart';
 import '../screens/home/reserve_item_screen.dart';
 import '../screens/auth/phone_login_screen.dart';
@@ -16,6 +20,14 @@ import '../screens/auth/location_confirmation_screen.dart';
 import '../screens/home/view_all_donations_screen.dart';
 import '../screens/notifications/notifications_screen.dart';
 import '../screens/chat/chat_screen.dart';
+import '../screens/admin/admin_dashboard_screen.dart';
+import '../screens/admin/admin_debug_screen.dart';
+import '../screens/community/community_hub_screen.dart';
+import '../screens/community/forum_detail_screen.dart';
+import '../screens/community/create_forum_post_screen.dart';
+import '../screens/events/event_detail_screen.dart';
+import '../screens/events/create_event_screen.dart';
+import '../screens/events/event_attendees_screen.dart';
 import '../services/fcm_service.dart';
 
 // Export for convenience
@@ -99,6 +111,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const StationeryDonationScreen(),
       ),
       GoRoute(
+        path: AppRouter.postClothes,
+        name: 'postClothes',
+        builder: (context, state) => const ClothesDonationScreen(),
+      ),
+      GoRoute(
+        path: AppRouter.postToys,
+        name: 'postToys',
+        builder: (context, state) => const ToysDonationScreen(),
+      ),
+      GoRoute(
         path: AppRouter.viewAllDonations,
         name: 'viewAllDonations',
         builder: (context, state) {
@@ -168,6 +190,66 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ReserveItemScreen(donation: donation);
         },
       ),
+      GoRoute(
+        path: AppRouter.adminDashboard,
+        name: 'adminDashboard',
+        builder: (context, state) => const AdminDashboardScreen(),
+        redirect: (context, state) async {
+          // Check if user is admin - redirect non-admins to home
+          final user = FirebaseAuth.instance.currentUser;
+          if (user == null) return AppRouter.phoneLogin;
+
+          final adminDoc = await FirebaseFirestore.instance
+              .collection('admins')
+              .doc(user.uid)
+              .get();
+
+          if (!adminDoc.exists) {
+            return AppRouter.home; // Redirect non-admins to home
+          }
+
+          return null; // Allow access
+        },
+      ),
+      GoRoute(
+        path: AppRouter.adminDebug,
+        name: 'adminDebug',
+        builder: (context, state) => const AdminDebugScreen(),
+      ),
+      GoRoute(
+        path: AppRouter.communityDetail,
+        name: 'communityDetail',
+        builder: (context, state) {
+          final postId = state.pathParameters['postId'] ?? '';
+          return ForumDetailScreen(postId: postId);
+        },
+      ),
+      GoRoute(
+        path: AppRouter.communityCreate,
+        name: 'communityCreate',
+        builder: (context, state) => const CreateForumPostScreen(),
+      ),
+      GoRoute(
+        path: AppRouter.eventCreate,
+        name: 'eventCreate',
+        builder: (context, state) => const CreateEventScreen(),
+      ),
+      GoRoute(
+        path: AppRouter.eventDetail,
+        name: 'eventDetail',
+        builder: (context, state) {
+          final eventId = state.pathParameters['eventId'] ?? '';
+          return EventDetailScreen(eventId: eventId);
+        },
+      ),
+      GoRoute(
+        path: AppRouter.eventAttendees,
+        name: 'eventAttendees',
+        builder: (context, state) {
+          final eventId = state.pathParameters['eventId'] ?? '';
+          return EventAttendeesScreen(eventId: eventId);
+        },
+      ),
     ],
 
     errorBuilder: (context, state) {
@@ -206,11 +288,21 @@ class AppRouter {
   static const String postAppliances = '/post-appliances';
   static const String postBlood = '/post-blood';
   static const String postStationery = '/post-stationery';
+  static const String postClothes = '/post-clothes';
+  static const String postToys = '/post-toys';
   static const String donationDetail = '/donation-detail';
   static const String reserveItem = '/reserve-item';
   static const String viewAllDonations = '/view-all-donations';
   static const String notifications = '/notifications';
   static const String chat = '/chat/:donationId';
+  static const String communityDetail = '/community/post/:postId';
+  static const String communityCreate = '/community/create';
+  static const String eventCreate = '/community/events/create';
+  static const String eventDetail = '/community/events/:eventId';
+  static const String eventAttendees = '/community/events/:eventId/attendees';
+  static const String transactionHistory = '/transaction-history';
+  static const String adminDashboard = '/admin/dashboard';
+  static const String adminDebug = '/admin/debug';
 
   AppRouter._();
 }
@@ -272,4 +364,12 @@ extension GoRouterContext on BuildContext {
       },
     );
   }
+
+  void goToAdminDashboard() => push(AppRouter.adminDashboard);
+
+  void goToCommunityPost(String postId) {
+    push(AppRouter.communityDetail.replaceFirst(':postId', postId));
+  }
+
+  void goToCreatePost() => push(AppRouter.communityCreate);
 }

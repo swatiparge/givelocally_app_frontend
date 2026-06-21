@@ -1,15 +1,97 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../routes/app_router.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/donations_provider.dart';
 import '../../providers/preferences_provider.dart';
-import 'dart:math';
 import '../../services/api_service.dart';
+import '../../services/user_doc_cache.dart';
 import '../ListView/get_started_cards.dart';
 import '../ListView/donation_item_card.dart';
 import '../ListView/urgent_blood_request_card.dart';
+import '../ListView/item_request_card.dart';
+
+// ─── Compact stats banner shown at top of home feed ───────────────────────────
+class _StatsBanner extends ConsumerWidget {
+  const _StatsBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(platformStatsProvider);
+    return stats.when(
+      data: (s) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF43A047), Color(0xFF66BB6A)],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _StatItem(label: 'Donations', value: s.totalDonations),
+            _StatDivider(),
+            _StatItem(label: 'Blood Req.', value: s.bloodRequests),
+            _StatDivider(),
+            _StatItem(label: 'Given Away', value: s.itemsGiven),
+          ],
+        ),
+      ),
+      loading: () => const SizedBox(height: 44),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+}
+
+class _StatItem extends StatelessWidget {
+  final String label;
+  final int value;
+  const _StatItem({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _formatCount(value),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatCount(int n) {
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return '$n';
+  }
+}
+
+class _StatDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1, height: 28, color: Colors.white30);
+  }
+}
 
 /// Home screen list content with real-time Firestore streams
 ///
@@ -52,6 +134,9 @@ class HomeListContent extends ConsumerWidget {
 
     return ListView(
       children: [
+        // ── Stats banner ──────────────────────────────
+        const _StatsBanner(),
+
         // Get Started section - only show for first-time users
         getStartedAsync.when(
           data: (hasSeen) {
@@ -89,37 +174,66 @@ class HomeListContent extends ConsumerWidget {
           error: (_, __) => const SizedBox.shrink(),
         ),
 
+        // ── SECTION 1: Blood ─────────────────────────
+        _buildSectionLabel('🩸 Urgent Blood Requests'),
         _buildHeader(
-          "Urgent Blood Requests",
+          "Nearby",
           onSeeAll: () =>
               _navigateToViewAll(context, "All Blood Requests", "blood"),
         ),
         _buildBloodRequestsSection(context, ref, coords, currentUserId),
 
+        // ── SECTION 2: Donations ──────────────────────
+        _buildSectionLabel('🎁 Donations'),
         _buildHeader(
-          "Food Donations",
+          "Food",
           onSeeAll: () =>
               _navigateToViewAll(context, "All Food Donations", "food"),
         ),
         _buildFoodDonationsSection(ref, coords, currentUserId),
 
         _buildHeader(
-          "Other Items",
+          "Appliances",
+          onSeeAll: () => _navigateToViewAll(context, "Appliances", "appliances"),
+        ),
+        _buildStreamSection(ref.watch(refreshableAppliancesProvider(coords)), currentUserId),
+
+        _buildHeader(
+          "Stationery",
+          onSeeAll: () => _navigateToViewAll(context, "Stationery", "stationery"),
+        ),
+        _buildStreamSection(ref.watch(refreshableStationeryProvider(coords)), currentUserId),
+
+        _buildHeader(
+          "Clothes",
+          onSeeAll: () => _navigateToViewAll(context, "Clothes", "clothes"),
+        ),
+        _buildStreamSection(ref.watch(refreshableClothesProvider(coords)), currentUserId),
+
+        _buildHeader(
+          "Toys & Games",
+          onSeeAll: () => _navigateToViewAll(context, "Toys & Games", "toys_games"),
+        ),
+        _buildStreamSection(ref.watch(refreshableToysProvider(coords)), currentUserId),
+
+        // ── SECTION 3: Requests ───────────────────────
+        _buildSectionLabel('📢 Requests'),
+        _buildHeader(
+          "Nearby",
           onSeeAll: () => _navigateToViewAll(
             context,
-            "All Other Items",
-            "",
-            list: ["appliances", "stationery"],
+            "All Item Requests",
+            "requests",
           ),
         ),
-        _buildOtherItemsSection(ref, coords, currentUserId),
+        _buildItemRequestsSection(ref, coords, currentUserId),
 
         const SizedBox(height: 100),
       ],
     );
   }
 
-  /// Build blood requests section with real-time stream
+  /// Build blood requests section — horizontal slider with up to 4 cards
   Widget _buildBloodRequestsSection(
     BuildContext context,
     WidgetRef ref,
@@ -129,10 +243,10 @@ class HomeListContent extends ConsumerWidget {
     final bloodStream = ref.watch(refreshableBloodRequestsProvider(coords));
 
     return bloodStream.when(
-      data: (snapshot) {
-        final items = _applySorting(snapshot.toDonationList());
+      data: (items) {
+        final sortedItems = _applySorting(items);
 
-        if (items.isEmpty) {
+        if (sortedItems.isEmpty) {
           return const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
@@ -143,21 +257,35 @@ class HomeListContent extends ConsumerWidget {
           );
         }
 
-        final item = items[0];
-        final isPostedByMe =
-            currentUserId != null &&
-            (item['donorId'] == currentUserId ||
-                item['userId'] == currentUserId);
+        // Show up to 4 cards in a horizontal slider
+        final visibleItems = sortedItems.take(4).toList();
+        final cardWidth = MediaQuery.of(context).size.width - 48;
 
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: InkWell(
-            onTap: () => context.goToDonationDetail(item),
-            borderRadius: BorderRadius.circular(16),
-            child: UrgentBloodRequestCard(
-              donation: item,
-              isPostedByMe: isPostedByMe,
-            ),
+        return SizedBox(
+          height: 130,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: visibleItems.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final item = visibleItems[index];
+              final isPostedByMe =
+                  currentUserId != null &&
+                  (item['donorId'] == currentUserId ||
+                      item['userId'] == currentUserId);
+              return SizedBox(
+                width: cardWidth,
+                child: InkWell(
+                  onTap: () => context.goToDonationDetail(item),
+                  borderRadius: BorderRadius.circular(12),
+                  child: UrgentBloodRequestCard(
+                    donation: item,
+                    isPostedByMe: isPostedByMe,
+                  ),
+                ),
+              );
+            },
           ),
         );
       },
@@ -187,11 +315,8 @@ class HomeListContent extends ConsumerWidget {
     final foodStream = ref.watch(refreshableFoodDonationsProvider(coords));
 
     return foodStream.when(
-      data: (snapshot) => _buildCategoryList(
-        snapshot.toDonationList(),
-        limit: 5,
-        currentUserId: currentUserId,
-      ),
+      data: (items) =>
+          _buildCategoryList(items, limit: 5, currentUserId: currentUserId),
       loading: () => const SizedBox(
         height: 100,
         child: Center(child: CircularProgressIndicator()),
@@ -203,28 +328,58 @@ class HomeListContent extends ConsumerWidget {
     );
   }
 
-  /// Build other items section with real-time stream
-  Widget _buildOtherItemsSection(
-    WidgetRef ref,
-    ({double lat, double lng}) coords,
+  Widget _buildStreamSection(
+    AsyncValue<List<Map<String, dynamic>>> stream,
     String? currentUserId,
   ) {
-    final otherStream = ref.watch(refreshableOtherItemsProvider(coords));
-
-    return otherStream.when(
-      data: (snapshot) => _buildCategoryList(
-        snapshot.toDonationList(),
-        limit: 5,
-        currentUserId: currentUserId,
-      ),
+    return stream.when(
+      data: (items) => items.isEmpty
+          ? const SizedBox(
+              height: 80,
+              child: Center(
+                child: Text("Nothing here yet",
+                    style: TextStyle(color: Colors.grey, fontSize: 13)),
+              ),
+            )
+          : _buildCategoryList(items, limit: 5, currentUserId: currentUserId),
       loading: () => const SizedBox(
         height: 100,
         child: Center(child: CircularProgressIndicator()),
       ),
-      error: (error, stack) => const SizedBox(
-        height: 100,
-        child: Center(child: Text("No items nearby")),
+      error: (_, __) => const SizedBox(
+        height: 80,
+        child: Center(child: Text("No items nearby", style: TextStyle(color: Colors.grey, fontSize: 13))),
       ),
+    );
+  }
+
+  /// Build item requests section with API provider
+  Widget _buildItemRequestsSection(
+    WidgetRef ref,
+    ({double lat, double lng}) coords,
+    String? currentUserId,
+  ) {
+    final requestsFuture = ref.watch(refreshableItemRequestsProvider(coords));
+
+    return requestsFuture.when(
+      data: (items) =>
+          _buildCategoryList(items, limit: 5, currentUserId: currentUserId, isRequest: true),
+      loading: () => const SizedBox(
+        height: 100,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, stack) {
+        debugPrint("GIVELOCALLY_DEBUG: Failed to load item requests: $error\n$stack");
+        return SizedBox(
+          height: 100,
+          child: Center(
+            child: Text(
+              "Failed to load item requests: $error",
+              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -301,80 +456,117 @@ class HomeListContent extends ConsumerWidget {
         item['username'] ??
         "Donor";
 
+    final String? statusRaw = item['status']?.toString().toLowerCase();
+    final bool isReserved = statusRaw == 'reserved' ||
+        statusRaw == 'pending_pickup' ||
+        statusRaw == 'payment_authorized';
+
     return InkWell(
       onTap: () => context.goToDonationDetail(item),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                _firstImageUrl(item),
-                width: 80,
-                height: 80,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
-                  color: Colors.grey[200],
-                  width: 80,
-                  height: 80,
-                  child: const Icon(Icons.image_not_supported),
+      child: Opacity(
+        opacity: isReserved ? 0.7 : 1.0,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isReserved ? const Color(0xFFF5F5F5) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: isReserved ? Border.all(color: Colors.grey.shade300) : null,
+            boxShadow: [
+              if (!isReserved)
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ),
+          child: Row(
+            children: [
+              Stack(
                 children: [
-                  Text(
-                    item['title'] ?? "No Title",
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Builder(builder: (_) {
+                      final url = _firstImageUrl(item);
+                      if (url.isNotEmpty) {
+                        return CachedNetworkImage(
+                          imageUrl: url,
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) => _categoryPlaceholder(item['category'], 80),
+                        );
+                      }
+                      return _categoryPlaceholder(item['category'], 80);
+                    }),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    "${item['category'] ?? 'Other'} • $donorName",
-                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                  ),
-                  const SizedBox(height: 4),
-                  if (item['distance'] != null)
-                    Text(
-                      _formatDistance(item['distance']),
-                      style: const TextStyle(
-                        color: Colors.green,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                  if (isReserved)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.4),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Center(
+                          child: Icon(Icons.lock_outline, color: Colors.white, size: 24),
+                        ),
                       ),
                     ),
                 ],
               ),
-            ),
-            if (isPostedByMe)
-              const Chip(
-                label: Text(
-                  "Mine",
-                  style: TextStyle(fontSize: 10, color: Colors.white),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item['title'] ?? "No Title",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: isReserved ? Colors.grey.shade600 : Colors.black,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "${item['category'] ?? 'Other'} • $donorName",
+                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                    ),
+                    const SizedBox(height: 4),
+                    if (isReserved)
+                      Text(
+                        "Reserved",
+                        style: TextStyle(
+                          color: Colors.orange.shade700,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      )
+                    else if (item['distance'] != null)
+                      Text(
+                        _formatDistance(item['distance']),
+                        style: const TextStyle(
+                          color: Colors.green,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
                 ),
-                backgroundColor: Colors.blue,
-                padding: EdgeInsets.zero,
               ),
-          ],
+              if (isPostedByMe)
+                const Chip(
+                  label: Text(
+                    "Mine",
+                    style: TextStyle(fontSize: 10, color: Colors.white),
+                  ),
+                  backgroundColor: Colors.blue,
+                  padding: EdgeInsets.zero,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -385,58 +577,195 @@ class HomeListContent extends ConsumerWidget {
     List<Map<String, dynamic>> items, {
     required int limit,
     required String? currentUserId,
+    bool isRequest = false,
   }) {
     if (items.isEmpty) {
-      return const SizedBox(
+      return SizedBox(
         height: 100,
-        child: Center(child: Text("No items nearby")),
+        child: Center(
+          child: Text(
+            isRequest ? "No item requests nearby" : "No items nearby",
+            style: const TextStyle(color: Colors.grey, fontSize: 14),
+          ),
+        ),
       );
     }
 
     final sortedItems = _applySorting(items);
     final displayItems = sortedItems.take(limit).toList();
 
+    Widget buildCard(BuildContext context, int index, Map<String, dynamic> item) {
+      final isPostedByMe =
+          currentUserId != null &&
+          (item['donorId'] == currentUserId || item['userId'] == currentUserId);
+
+      if (isRequest) {
+        final String requesterId = item['userId'] ??
+            item['user_id'] ??
+            item['donorId'] ??
+            item['donor_id'] ??
+            item['requesterId'] ??
+            item['requester_id'] ??
+            item['creatorId'] ??
+            item['creator_id'] ??
+            '';
+
+        return FutureBuilder<DocumentSnapshot?>(
+          future: UserDocCache.get(requesterId),
+          builder: (context, snapshot) {
+            String displayName = "Requester";
+            if (snapshot.hasData && snapshot.data != null && snapshot.data!.exists) {
+              final data = snapshot.data!.data() as Map<String, dynamic>?;
+              final name = data?['name'] ??
+                  data?['userName'] ??
+                  data?['username'] ??
+                  data?['displayName'] ??
+                  data?['display_name'];
+              if (name != null && name.toString().trim().isNotEmpty) {
+                displayName = name.toString();
+              }
+            } else {
+              final name = item['name'] ??
+                  item['userName'] ??
+                  item['user_name'] ??
+                  item['username'] ??
+                  item['displayName'] ??
+                  item['display_name'] ??
+                  item['requesterName'] ??
+                  item['requester_name'] ??
+                  item['donorName'] ??
+                  item['donor_name'];
+              if (name != null && name.toString().trim().isNotEmpty) {
+                displayName = name.toString();
+              } else {
+                final rawDonorName = item['donor_name'] ?? item['donorName'];
+                if (rawDonorName != null &&
+                    rawDonorName.toString().trim().isNotEmpty &&
+                    !rawDonorName.toString().toLowerCase().contains('donor')) {
+                  displayName = rawDonorName.toString();
+                }
+              }
+            }
+
+            return ItemRequestCard(
+              key: ValueKey(item['id'] ?? item['requestId'] ?? index.toString()),
+              title: item['item_name'] ?? item['title'] ?? "Request",
+              category: item['category'] ?? "Other",
+              distance: _formatDistance(item['distance_km'] ?? item['distance']),
+              requesterName: displayName,
+              onTap: () {
+                final requestItem = Map<String, dynamic>.from(item);
+                requestItem['title'] = item['item_name'] ?? item['title'] ?? "Request";
+                requestItem['description'] = item['reason'] ?? item['description'] ?? "";
+                requestItem['condition'] = item['desired_condition'] ?? item['condition'] ?? "Requested";
+                requestItem['quantity'] = item['quantity'] ?? 1;
+                requestItem['id'] = item['id'] ?? item['requestId'];
+                requestItem['isRequest'] = true;
+                context.goToDonationDetail(requestItem);
+              },
+            );
+          },
+        );
+      }
+
+      final String? inlineName = _firstNonEmpty([
+        item['donor_name'],
+        item['donorName'],
+        item['userName'],
+        item['username'],
+        item['name'],
+      ]);
+      final String donorId = item['donorId'] ?? item['donor_id'] ?? item['userId'] ?? '';
+
+      final String? statusRaw = item['status']?.toString().toLowerCase();
+      final bool isReserved = statusRaw == 'reserved' ||
+          statusRaw == 'pending_pickup' ||
+          statusRaw == 'payment_authorized';
+
+      // If name is not inline, resolve from Firestore using donorId
+      if (inlineName == null && donorId.isNotEmpty) {
+        return FutureBuilder<DocumentSnapshot?>(
+          future: UserDocCache.get(donorId),
+          builder: (context, snapshot) {
+            String resolvedName = '';
+            if (snapshot.hasData && snapshot.data != null && snapshot.data!.exists) {
+              final data = snapshot.data!.data() as Map<String, dynamic>?;
+              resolvedName = _firstNonEmpty([
+                data?['name'],
+                data?['userName'],
+                data?['username'],
+                data?['displayName'],
+              ]) ?? '';
+            }
+            return DonationItemCard(
+              key: ValueKey(item['id'] ?? item['requestId'] ?? index.toString()),
+              title: item['title'] ?? "Item",
+              category: item['category'] ?? "Other",
+              distance: _formatDistance(item['distance_km'] ?? item['distance']),
+              donorName: resolvedName,
+              imageUrl: _firstImageUrl(item),
+              isPostedByMe: isPostedByMe,
+              isReserved: isReserved,
+              createdAt: item['created_at'] ?? item['createdAt'],
+              onTap: () => context.goToDonationDetail(item),
+            );
+          },
+        );
+      }
+
+      return DonationItemCard(
+        key: ValueKey(item['id'] ?? item['requestId'] ?? index.toString()),
+        title: item['title'] ?? "Item",
+        category: item['category'] ?? "Other",
+        distance: _formatDistance(item['distance_km'] ?? item['distance']),
+        donorName: inlineName ?? '',
+        imageUrl: _firstImageUrl(item),
+        isPostedByMe: isPostedByMe,
+        isReserved: isReserved,
+        createdAt: item['created_at'] ?? item['createdAt'],
+        onTap: () {
+          context.goToDonationDetail(item);
+        },
+      );
+    }
+
+    if (isRequest) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(left: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: displayItems.asMap().entries.map((entry) {
+            return Builder(
+              builder: (context) => buildCard(context, entry.key, entry.value),
+            );
+          }).toList(),
+        ),
+      );
+    }
+
     return SizedBox(
-      height: 230,
+      height: 255,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.only(left: 16),
         itemCount: displayItems.length,
         itemBuilder: (context, index) {
-          final item = displayItems[index];
-          final isPostedByMe =
-              currentUserId != null &&
-              (item['donorId'] == currentUserId ||
-                  item['userId'] == currentUserId);
-          final donorName =
-              item['donor_name'] ??
-              item['donorName'] ??
-              item['userName'] ??
-              item['username'] ??
-              "Donor";
-
-          return DonationItemCard(
-            key: ValueKey(item['id']), // Important for list optimization
-            title: item['title'] ?? "Item",
-            category: item['category'] ?? "Other",
-            distance: _formatDistance(item['distance']),
-            donorName: donorName,
-            imageUrl: _firstImageUrl(item),
-            isPostedByMe: isPostedByMe,
-            onTap: () => context.goToDonationDetail(item),
-          );
+          return buildCard(context, index, displayItems[index]);
         },
       ),
     );
   }
 
-  /// Sort items by creation date (newest first)
+  /// Sort items: active first, then newest first within each group
   List<Map<String, dynamic>> _applySorting(List<Map<String, dynamic>> items) {
     final sortedItems = List<Map<String, dynamic>>.from(items);
     sortedItems.sort((a, b) {
-      final dateA = _extractDateTime(a);
-      final dateB = _extractDateTime(b);
-      return dateB.compareTo(dateA);
+      final aIsActive = (a['status'] ?? '').toString().toLowerCase() == 'active';
+      final bIsActive = (b['status'] ?? '').toString().toLowerCase() == 'active';
+      if (aIsActive != bIsActive) return aIsActive ? -1 : 1;
+      // Within same status group — newest first
+      return _extractDateTime(b).compareTo(_extractDateTime(a));
     });
     return sortedItems;
   }
@@ -472,16 +801,54 @@ class HomeListContent extends ConsumerWidget {
   }
 
   String _formatDistance(dynamic value) {
-    if (value is num) return "${value.toStringAsFixed(1)}km";
+    if (value == null) return "";
+    if (value is num) {
+      if (value < 1) {
+        return "${(value * 1000).toInt()}m";
+      }
+      return "${value.toStringAsFixed(1)}km";
+    }
+    // Try to parse string
+    final numValue = double.tryParse(value.toString());
+    if (numValue != null) {
+      if (numValue < 1) {
+        return "${(numValue * 1000).toInt()}m";
+      }
+      return "${numValue.toStringAsFixed(1)}km";
+    }
     return "";
   }
 
+  Widget _categoryPlaceholder(dynamic category, double size) {
+    final cat = category?.toString() ?? '';
+    IconData icon;
+    Color color;
+    switch (cat) {
+      case 'food': icon = Icons.restaurant; color = Colors.orange; break;
+      case 'blood': icon = Icons.bloodtype; color = Colors.red; break;
+      case 'clothes': icon = Icons.checkroom; color = Colors.teal; break;
+      case 'toys_games': icon = Icons.toys; color = Colors.pink; break;
+      case 'stationery': icon = Icons.book; color = Colors.purple; break;
+      case 'appliances': icon = Icons.tv; color = Colors.blue; break;
+      default: icon = Icons.inventory_2; color = Colors.grey;
+    }
+    return Container(
+      width: size,
+      height: size,
+      color: color.withOpacity(0.07),
+      child: Center(child: Icon(icon, color: color.withOpacity(0.35), size: size * 0.4)),
+    );
+  }
+
   String _firstImageUrl(Map<String, dynamic> item) {
-    try {
-      final images = item['images'];
-      if (images is List && images.isNotEmpty) return images[0];
-    } catch (_) {}
-    return "https://via.placeholder.com/200x120";
+    final raw = item['images'];
+    if (raw is List) {
+      for (final e in raw) {
+        final s = e?.toString() ?? '';
+        if (s.startsWith('http')) return s;
+      }
+    }
+    return '';
   }
 
   void _navigateToViewAll(
@@ -496,6 +863,36 @@ class HomeListContent extends ConsumerWidget {
       categories: list,
       lat: lat,
       lng: lng,
+    );
+  }
+
+  /// Returns the first non-null non-empty string from a list, or null
+  String? _firstNonEmpty(List<dynamic?> values) {
+    for (final v in values) {
+      if (v != null && v.toString().trim().isNotEmpty) return v.toString().trim();
+    }
+    return null;
+  }
+
+  /// Bold section label that groups related content (Blood / Donations / Requests)
+  Widget _buildSectionLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF374151),
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Divider(color: Colors.grey.shade200, thickness: 1)),
+        ],
+      ),
     );
   }
 

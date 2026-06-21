@@ -9,7 +9,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/notification_provider.dart';
-import '../routes/app_router.dart';
 
 /// Background message handler - must be top-level function
 @pragma('vm:entry-point')
@@ -18,28 +17,50 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint('FCM: Notification: ${message.notification?.title}');
   debugPrint('FCM: Data: ${message.data}');
 
-  // Show local notification for background messages
-  await FlutterLocalNotificationsPlugin().show(
-    DateTime.now().millisecondsSinceEpoch.remainder(100000).toInt(),
-    message.notification?.title ?? 'New Notification',
-    message.notification?.body ?? '',
-    NotificationDetails(
-      android: AndroidNotificationDetails(
-        'high_importance_channel', // ✅ Fixed: Match AndroidManifest.xml
-        'GiveLocally Notifications',
-        channelDescription: 'Notifications for GiveLocally app',
-        importance: Importance.high,
-        priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
-      ),
-      iOS: const DarwinNotificationDetails(
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-      ),
-    ),
-    payload: message.data.toString(),
-  );
+  try {
+    final FlutterLocalNotificationsPlugin localNotifications =
+        FlutterLocalNotificationsPlugin();
+
+    const androidDetails = AndroidNotificationDetails(
+      'high_importance_channel',
+      'GiveLocally Notifications',
+      channelDescription: 'Notifications for GiveLocally app',
+      importance: Importance.max,
+      priority: Priority.max,
+      icon: '@mipmap/ic_launcher',
+      playSound: true,
+      enableVibration: true,
+      showWhen: true,
+      channelAction: AndroidNotificationChannelAction.createIfNotExists,
+      fullScreenIntent: true,
+      category: AndroidNotificationCategory.message,
+      visibility: NotificationVisibility.public,
+    );
+
+    const iOSDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      interruptionLevel: InterruptionLevel.timeSensitive,
+    );
+
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iOSDetails,
+    );
+
+    await localNotifications.show(
+      DateTime.now().millisecondsSinceEpoch.remainder(100000).toInt(),
+      message.notification?.title ?? 'New Notification',
+      message.notification?.body ?? '',
+      details,
+      payload: message.data.toString(),
+    );
+
+    debugPrint('✅ FCM: Background notification shown successfully');
+  } catch (e) {
+    debugPrint('❌ FCM: Error showing background notification: $e');
+  }
 }
 
 /// FCM Service for managing Firebase Cloud Messaging
@@ -113,10 +134,14 @@ class FcmService {
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
+
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
+      defaultPresentAlert: true,
+      defaultPresentBadge: true,
+      defaultPresentSound: true,
     );
 
     const settings = InitializationSettings(
@@ -124,38 +149,69 @@ class FcmService {
       iOS: iosSettings,
     );
 
-    await _localNotifications.initialize(
-      settings,
-      onDidReceiveNotificationResponse: (response) {
-        debugPrint('Local notification tapped: ${response.payload}');
-        if (response.payload != null) {
-          try {
-            final data = jsonDecode(response.payload!) as Map<String, dynamic>;
-            _handleNotificationNavigation(data);
-          } catch (e) {
-            debugPrint('FCM: Error parsing notification payload: $e');
+    try {
+      final initialized = await _localNotifications.initialize(
+        settings,
+        onDidReceiveNotificationResponse: (response) {
+          debugPrint('Local notification tapped: ${response.payload}');
+          if (response.payload != null) {
+            try {
+              final data =
+                  jsonDecode(response.payload!) as Map<String, dynamic>;
+              _handleNotificationNavigation(data);
+            } catch (e) {
+              debugPrint('FCM: Error parsing notification payload: $e');
+            }
           }
-        }
-      },
-    );
-
-    // Create Android notification channel
-    if (Platform.isAndroid) {
-      const androidChannel = AndroidNotificationChannel(
-        'high_importance_channel', // ✅ Fixed: Match AndroidManifest.xml
-        'GiveLocally Notifications',
-        description: 'Notifications for GiveLocally app',
-        importance: Importance.high,
-        playSound: true,
-        enableVibration: true,
-        showBadge: true,
+        },
       );
 
-      await _localNotifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(androidChannel);
+      debugPrint('FCM: Local notifications initialized: $initialized');
+
+      if (Platform.isAndroid) {
+        final androidPlugin = _localNotifications
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+
+        if (androidPlugin != null) {
+          const androidChannel = AndroidNotificationChannel(
+            'high_importance_channel',
+            'GiveLocally Notifications',
+            description: 'Notifications for GiveLocally app',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+            showBadge: true,
+            enableLights: true,
+          );
+
+          await androidPlugin.createNotificationChannel(androidChannel);
+          debugPrint('FCM: Android notification channel created');
+
+          final granted = await androidPlugin.requestNotificationsPermission();
+          debugPrint('FCM: Android notification permission granted: $granted');
+        }
+      }
+
+      if (Platform.isIOS) {
+        final iosPlugin = _localNotifications
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >();
+
+        if (iosPlugin != null) {
+          final granted = await iosPlugin.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          );
+          debugPrint('FCM: iOS notification permission granted: $granted');
+        }
+      }
+    } catch (e, stackTrace) {
+      debugPrint('❌ FCM: Error initializing local notifications: $e');
+      debugPrint('StackTrace: $stackTrace');
     }
   }
 
@@ -303,36 +359,54 @@ class FcmService {
 
     debugPrint('🔔 Showing system notification: $title - $body');
 
-    const androidDetails = AndroidNotificationDetails(
-      'high_importance_channel', // ✅ Fixed: Match AndroidManifest.xml
-      'GiveLocally Notifications',
-      channelDescription: 'Notifications for GiveLocally app',
-      importance: Importance.high,
-      priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
-      playSound: true,
-      enableVibration: true,
-      showWhen: true,
-    );
+    try {
+      final androidDetails = AndroidNotificationDetails(
+        'high_importance_channel',
+        'GiveLocally Notifications',
+        channelDescription: 'Notifications for GiveLocally app',
+        importance: Importance.max,
+        priority: Priority.max,
+        icon: '@mipmap/ic_launcher',
+        playSound: true,
+        enableVibration: true,
+        showWhen: true,
+        channelAction: AndroidNotificationChannelAction.createIfNotExists,
+        fullScreenIntent: true,
+        category: AndroidNotificationCategory.message,
+        visibility: NotificationVisibility.public,
+      );
 
-    const iOSDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
+      const iOSDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.timeSensitive,
+      );
 
-    const details = NotificationDetails(
-      android: androidDetails,
-      iOS: iOSDetails,
-    );
+      final details = NotificationDetails(
+        android: androidDetails,
+        iOS: iOSDetails,
+      );
 
-    await _localNotifications.show(
-      DateTime.now().millisecondsSinceEpoch.remainder(100000).toInt(),
-      title,
-      body,
-      details,
-      payload: data.toString(),
-    );
+      final notificationId = DateTime.now().millisecondsSinceEpoch
+          .remainder(100000)
+          .toInt();
+
+      await _localNotifications.show(
+        notificationId,
+        title,
+        body,
+        details,
+        payload: jsonEncode(data),
+      );
+
+      debugPrint(
+        '✅ FCM: Local notification shown successfully (ID: $notificationId)',
+      );
+    } catch (e, stackTrace) {
+      debugPrint('❌ FCM: Error showing local notification: $e');
+      debugPrint('StackTrace: $stackTrace');
+    }
   }
 
   void _addNotificationToProvider(RemoteMessage message) {
@@ -437,10 +511,15 @@ class FcmService {
   // Queue for notifications when provider is not yet available
   static final List<Map<String, dynamic>> _notificationQueue = [];
   static const int _maxQueueSize = 100; // Prevent memory leak
-  static WeakReference<WidgetRef>? _globalRef;
+  // NOTE: held strongly, not via WeakReference. NotificationListenerWidget
+  // wraps the whole app and lives for the entire session, explicitly
+  // clearing this in its own dispose() — a weak reference here only risks
+  // the ref being collected while the widget is still mounted, silently
+  // dropping incoming notifications with no error.
+  static WidgetRef? _globalRef;
 
   static void setGlobalRef(WidgetRef ref) {
-    _globalRef = WeakReference(ref);
+    _globalRef = ref;
     _processNotificationQueue();
   }
 
@@ -458,7 +537,7 @@ class FcmService {
   }
 
   static void _processNotificationQueue() {
-    final ref = _globalRef?.target;
+    final ref = _globalRef;
     if (ref == null) {
       debugPrint('FCM: _globalRef is null or invalid, cannot process yet');
       return;

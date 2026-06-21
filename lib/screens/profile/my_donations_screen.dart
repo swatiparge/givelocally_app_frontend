@@ -1,10 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import 'package:intl/intl.dart';
 import 'complete_pickup_screen.dart';
 import '../home/donation_detail_screen.dart';
+import '../donation/food_donation_screen.dart';
+import '../donation/appliances_donation_screen.dart';
 
 class MyDonationsScreen extends ConsumerStatefulWidget {
   const MyDonationsScreen({super.key});
@@ -37,6 +40,12 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   Stream<QuerySnapshot> _getFilteredStream(
@@ -77,6 +86,107 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
       final dist = double.tryParse(data['distance']?.toString() ?? '0') ?? 0.0;
       return dist <= maxDist;
     }).toList();
+  }
+
+  void _showDeleteDialog(Map<String, dynamic> item) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Remove Donation?"),
+        content: Text(
+          'Are you sure you want to remove "${item['title'] ?? 'this item'}"? This will mark it as expired and hide it from the feed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () async {
+              Navigator.pop(context);
+              await _deleteDonation(item['id']);
+            },
+            child: const Text("Remove", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteDonation(String? donationId) async {
+    if (donationId == null) return;
+
+    try {
+      // Update donation status to "expired" instead of deleting
+      // (Firestore security rules don't allow client-side delete)
+      await FirebaseFirestore.instance
+          .collection('donations')
+          .doc(donationId)
+          .update({'status': 'expired', 'expires_at': Timestamp.now()});
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Donation removed successfully"),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Failed to remove donation: $e"),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  void _navigateToEdit(Map<String, dynamic> item) {
+    final category = (item['category'] ?? '').toString().toLowerCase();
+    final donationId = item['id']?.toString();
+
+    if (donationId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Cannot edit: Donation ID not found")),
+      );
+      return;
+    }
+
+    // Navigate to appropriate edit screen based on category
+    switch (category) {
+      case 'food':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => FoodDonationScreen(
+              donationId: donationId,
+              existingDonation: item,
+            ),
+          ),
+        );
+        break;
+      case 'appliances':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AppliancesDonationScreen(
+              donationId: donationId,
+              existingDonation: item,
+            ),
+          ),
+        );
+        break;
+      default:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Editing not supported for $category donations yet"),
+          ),
+        );
+    }
   }
 
   void _showFilterSheet() {
@@ -209,8 +319,10 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
           separatorBuilder: (_, __) => const SizedBox(height: 16),
           itemBuilder: (context, index) {
             final doc = docs[index];
-            final data = doc.data() as Map<String, dynamic>;
-            // Add document ID to the data map
+            // Create a mutable copy and add document ID
+            final data = Map<String, dynamic>.from(
+              doc.data() as Map<String, dynamic>,
+            );
             data['id'] = doc.id;
             return _buildDonationItemCard(data);
           },
@@ -374,6 +486,29 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
           const SizedBox(height: 16),
           Row(
             children: [
+              // Show Edit button for active donations
+              if (status == 'active')
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _navigateToEdit(item),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: Colors.green.shade300),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    child: Text(
+                      "Edit",
+                      style: TextStyle(
+                        color: Colors.green.shade700,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ),
+              if (status == 'active') const SizedBox(width: 12),
               Expanded(
                 child: OutlinedButton(
                   onPressed: () {
@@ -402,11 +537,23 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
                   ),
                 ),
               ),
+              const SizedBox(width: 12),
+              // Show Review Requests if reserved or has requests
               if (status == 'reserved' ||
-                  (status == 'active' && requestCount > 0)) ...[
-                const SizedBox(width: 12),
-                _buildReviewButton(item, isReserved: status == 'reserved'),
-              ],
+                  (status == 'active' && requestCount > 0))
+                Expanded(
+                  child: _buildReviewButton(
+                    item,
+                    isReserved: status == 'reserved',
+                  ),
+                ),
+              // Show Delete button for active donations
+              if (status == 'active')
+                IconButton(
+                  onPressed: () => _showDeleteDialog(item),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  tooltip: "Delete Donation",
+                ),
             ],
           ),
         ],
@@ -433,10 +580,11 @@ class _MyDonationsScreenState extends ConsumerState<MyDonationsScreen>
         height: 72,
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
-        child: Image.network(
-          imageUrl,
+        child: CachedNetworkImage(
+          imageUrl: imageUrl,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _buildFallbackIcon(category),
+          memCacheWidth: 144,
+          errorWidget: (_, __, ___) => _buildFallbackIcon(category),
         ),
       );
     }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../providers/providers.dart';
@@ -231,10 +232,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           (imageUrl != null &&
               imageUrl.isNotEmpty &&
               imageUrl.startsWith('http'))
-          ? Image.network(
-              imageUrl,
+          ? CachedNetworkImage(
+              imageUrl: imageUrl,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(
+              memCacheWidth: 80,
+              errorWidget: (_, __, ___) => const Icon(
                 Icons.inventory_2_outlined,
                 color: Colors.grey,
                 size: 20,

@@ -60,6 +60,7 @@ class RazorpayAuthCapture {
   static Future<dynamic> showPaymentPrompt({
     required BuildContext context,
     required String donationId,
+    required String donorId,
     required String donorName,
     required String itemTitle,
     required String userPhone,
@@ -72,6 +73,7 @@ class RazorpayAuthCapture {
       MaterialPageRoute(
         builder: (context) => PaymentPromptScreen(
           donationId: donationId,
+          donorId: donorId,
           donorName: donorName,
           itemTitle: itemTitle,
           userPhone: userPhone,

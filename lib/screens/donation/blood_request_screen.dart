@@ -12,6 +12,8 @@ import '../../widgets/donation/donation_success_view.dart';
 import '../../config/default_location.dart';
 import '../../services/storage_service.dart';
 import '../profile/my_donations_screen.dart';
+import 'package:geocoding/geocoding.dart';
+import '../../services/geolocation_service.dart';
 
 class BloodRequestScreen extends ConsumerStatefulWidget {
   const BloodRequestScreen({super.key});
@@ -57,16 +59,43 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
   void initState() {
     super.initState();
     // Pre-fill location from user profile
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final user = ref.read(userModelProvider).value;
-      if (user != null) {
+      if (user != null && user.latitude != null && user.longitude != null) {
         setState(() {
-          if (user.latitude != null) _lat = user.latitude!;
-          if (user.longitude != null) _lng = user.longitude!;
+          _lat = user.latitude!;
+          _lng = user.longitude!;
           if (user.address != null) _address = user.address!;
         });
+      } else {
+        final pos = await GeolocationService.getCurrentPosition();
+        if (pos != null && mounted) {
+          setState(() {
+            _lat = pos.latitude;
+            _lng = pos.longitude;
+          });
+          try {
+            final placemarks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+            if (placemarks.isNotEmpty && mounted) {
+              final place = placemarks.first;
+              final newAddress = "${place.name ?? ''}, ${place.subLocality ?? ''}, ${place.locality ?? ''}, ${place.postalCode ?? ''}";
+              setState(() {
+                _address = newAddress;
+              });
+            }
+          } catch (_) {}
+        }
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _descController.dispose();
+    _hospitalController.dispose();
+    _wardController.dispose();
+    _contactController.dispose();
+    super.dispose();
   }
 
   Future<void> _pickFile() async {
@@ -92,6 +121,7 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
     try {
       final user = FirebaseAuth.instance.currentUser;
       final idToken = await user?.getIdToken();
+      final userModel = ref.read(userModelProvider).value;
 
       // Get App Check token for manual HTTP request
       final appCheckToken = await FirebaseAppCheck.instance.getToken();
@@ -104,13 +134,18 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
 
       if (proofUrl.isEmpty) throw Exception("Document upload failed");
 
-      String contact = _contactController.text.trim();
-      if (!contact.startsWith('+')) contact = "+91$contact";
+      final contactDigits =
+          _contactController.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
+      if (contactDigits.length != 10) {
+        throw Exception("Enter a valid 10-digit contact number");
+      }
+      final String contact = "+91$contactDigits";
 
       final payload = {
         "data": {
           "category": "blood",
           "title": "Urgent: $_selectedBlood Needed",
+          "donor_name": userModel?.name ?? user?.displayName ?? "",
           "description":
               "Hospital: ${_hospitalController.text}. Ward: ${_wardController.text}. ${_descController.text}",
           "images": [proofUrl],
@@ -271,6 +306,7 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
                 _contactController,
                 required: true,
                 keyboard: TextInputType.phone,
+                isPhone: true,
               ),
               const SizedBox(height: 24),
               _label("Medical Verification"),
@@ -286,25 +322,53 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
   }
 
   Widget _buildTrustScoreHeader() {
+    final user = ref.watch(userModelProvider).value;
+    final trustScore = user?.trustScore ?? 50;
+    final isAutoEligible = trustScore >= 60;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F7FF),
+        color: isAutoEligible ? Colors.green.shade50 : Colors.orange.shade50,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.blue.shade50),
+        border: Border.all(
+          color: isAutoEligible
+              ? Colors.green.shade200
+              : Colors.orange.shade200,
+        ),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.verified_user, color: Colors.blue, size: 20),
-          SizedBox(width: 15),
+          Icon(
+            isAutoEligible ? Icons.verified : Icons.pending_actions,
+            color: isAutoEligible
+                ? Colors.green.shade700
+                : Colors.orange.shade700,
+            size: 20,
+          ),
+          const SizedBox(width: 15),
           Expanded(
-            child: Text(
-              "SECURE REQUEST: Doctor's note required",
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.blue,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAutoEligible
+                      ? '✅ AUTO-APPROVAL ENABLED'
+                      : '🟡 ADMIN REVIEW REQUIRED',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isAutoEligible
+                        ? Colors.green.shade700
+                        : Colors.orange.shade700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Your trust score: $trustScore ${isAutoEligible ? "(≥60 = auto-approval)" : "(<60 = manual review)"}',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                ),
+              ],
             ),
           ),
         ],
@@ -417,6 +481,7 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
     TextEditingController ctrl, {
     bool required = false,
     TextInputType? keyboard,
+    bool isPhone = false,
   }) {
     return TextFormField(
       controller: ctrl,
@@ -424,8 +489,16 @@ class _BloodRequestScreenState extends ConsumerState<BloodRequestScreen> {
       decoration: _inputDeco(
         hint,
       ).copyWith(prefixIcon: Icon(icon, color: Colors.grey.shade600, size: 20)),
-      validator: (v) =>
-          (required && (v == null || v.isEmpty)) ? "Required" : null,
+      validator: (v) {
+        if (required && (v == null || v.isEmpty)) return "Required";
+        if (isPhone && v != null && v.isNotEmpty) {
+          final digitsOnly = v.replaceAll(RegExp(r'[^0-9]'), '');
+          if (digitsOnly.length != 10) {
+            return "Enter a valid 10-digit phone number";
+          }
+        }
+        return null;
+      },
     );
   }
 

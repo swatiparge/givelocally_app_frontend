@@ -12,49 +12,52 @@ class AppCheckConfig {
   static Future<void> initialize() async {
     try {
       if (kDebugMode) {
-        // Development: Use debug provider with longer timeout for first-time handshake
+        // Development: Use debug provider
+        debugPrint('🛠️ App Check: Initializing in DEBUG mode...');
+        
         await FirebaseAppCheck.instance
-            .activate(androidProvider: AndroidProvider.debug)
-            .timeout(
-              const Duration(seconds: 15),
-              onTimeout: () {
-                debugPrint('⚠️ App Check: Activation timed out');
-                throw TimeoutException('App Check activation timeout');
-              },
-            );
+            .activate(androidProvider: AndroidProvider.debug);
 
-        // Try to get token to verify initialization
+        // Retrieve and print the token with clear instructions
         try {
-          final token = await FirebaseAppCheck.instance.getToken().timeout(
-            const Duration(seconds: 15),
-          );
-          if (token != null && token.contains('error')) {
-             debugPrint('❌ App Check: Received error response. Check google-services.json and Play Services.');
+          final token = await FirebaseAppCheck.instance.getToken();
+          
+          debugPrint('***************************************************');
+          debugPrint('🔥 FIREBASE APP CHECK DEBUG TOKEN 🔥');
+          debugPrint('Token: $token');
+          debugPrint('***************************************************');
+          debugPrint('👉 ACTION REQUIRED:');
+          debugPrint('1. Copy the token above.');
+          debugPrint('2. Go to Firebase Console > App Check > Apps.');
+          debugPrint('3. Select your Android app > Manage debug tokens.');
+          debugPrint('4. Add this token to ensure Auth works in Debug mode.');
+          debugPrint('***************************************************');
+          
+          if (token == null || token.isEmpty) {
+            debugPrint('⚠️ App Check: Token is empty. Check if Play Services are available.');
           }
-          debugPrint('🔥 App Check Debug Token: $token');
         } catch (e) {
-          debugPrint('⚠️ App Check: Could not get token: $e');
+          debugPrint('❌ App Check: Failed to retrieve debug token. Potential fixes:');
+          debugPrint('   1. Ensure App Check API is enabled in Google Cloud Console.');
+          debugPrint('   2. Verify API Key restrictions allow Firebase App Check API.');
+          debugPrint('   3. Ensure the Debug Secret (from logcat) is added to Firebase Console.');
+          debugPrint('   Error Details: $e');
         }
       } else {
         // Production/Internal Testing: Use Play Integrity
+        debugPrint('🚀 App Check: Initializing in PRODUCTION mode...');
         await FirebaseAppCheck.instance
             .activate(
               androidProvider: AndroidProvider.playIntegrity,
-            )
-            .timeout(
-              const Duration(seconds: 10),
-              onTimeout: () {
-                debugPrint('⚠️ App Check: Activation timed out');
-                throw TimeoutException('App Check activation timeout');
-              },
+              appleProvider: AppleProvider.deviceCheck,
             );
       }
 
       _isInitialized = true;
-      debugPrint('✅ App Check: Initialized successfully');
+      debugPrint('✅ App Check: Activation sequence complete');
     } catch (e) {
       _isInitialized = false;
-      debugPrint('⚠️ App Check: Initialization failed: $e');
+      debugPrint('⚠️ App Check: Initialization error: $e');
     }
   }
 }

@@ -31,6 +31,7 @@ class PaymentService {
     required String donationId,
     required String userPhone,
     required String userEmail,
+    required String donorId,
     required PaymentSuccessCallback onSuccess,
     required PaymentErrorCallback onError,
   }) async {
@@ -45,6 +46,7 @@ class PaymentService {
 
       final result = await callable.call({
         'donationId': donationId,
+        'donorId': donorId,
         'idempotencyKey': idempotencyKey,
         'amount': config.amount,
       });
@@ -53,7 +55,7 @@ class PaymentService {
 
       if (data['success'] == true) {
         // Step 3: Open Razorpay Checkout
-        onSuccess(data['orderId'] ?? '');
+        onSuccess(data['orderId'] ?? '', data['key_id'] ?? config.keyId);
         return data['orderId'] as String?;
       } else {
         onError('Failed to initiate payment order.');
@@ -124,5 +126,80 @@ class PaymentService {
           .map((doc) => RazorpayTransaction.fromFirestore(doc.data(), doc.id))
           .toList();
     });
+  }
+
+  /// Start RSVP flow for events
+  /// Returns order ID on success
+  Future<String?> rsvpEvent({
+    required String eventId,
+    required String idempotencyKey,
+    required PaymentSuccessCallback onSuccess,
+    required PaymentErrorCallback onError,
+  }) async {
+    try {
+      // Use generic createPaymentOrder for events too
+      final HttpsCallable callable = FirebaseFunctions.instanceFor(
+        region: config.functionRegion,
+      ).httpsCallable('createPaymentOrder');
+
+      final result = await callable.call({
+        'donationId': eventId, // Passing eventId as the target ID
+        'idempotencyKey': idempotencyKey,
+        'amount': config.amount, // ₹9 (900 paise)
+      });
+
+      final data = result.data as Map<dynamic, dynamic>;
+
+      if (data['success'] == true) {
+        onSuccess(data['orderId'] ?? '', data['key_id'] ?? config.keyId); // createPaymentOrder returns 'orderId'
+        return data['orderId'] as String?;
+      } else {
+        onError(data['message'] ?? 'Failed to initiate RSVP order.');
+        return null;
+      }
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint('Cloud Function Error: ${e.code} - ${e.message}');
+      onError('Error connecting to server: ${e.message}');
+      return null;
+    } catch (e) {
+      debugPrint('RSVP Init Error: $e');
+      onError('Error connecting to server.');
+      return null;
+    }
+  }
+
+  /// Cancel RSVP
+  Future<bool> cancelRsvp(String eventId) async {
+    try {
+      final HttpsCallable callable = FirebaseFunctions.instanceFor(
+        region: config.functionRegion,
+      ).httpsCallable('cancelRsvp');
+
+      final result = await callable.call({'eventId': eventId});
+      final data = result.data as Map<dynamic, dynamic>;
+      return data['success'] == true;
+    } catch (e) {
+      debugPrint('Cancel RSVP Error: $e');
+      return false;
+    }
+  }
+
+  /// Check-in attendee
+  Future<bool> checkInRsvp(String eventId, String userId) async {
+    try {
+      final HttpsCallable callable = FirebaseFunctions.instanceFor(
+        region: config.functionRegion,
+      ).httpsCallable('checkInRsvp');
+
+      final result = await callable.call({
+        'eventId': eventId,
+        'userId': userId,
+      });
+      final data = result.data as Map<dynamic, dynamic>;
+      return data['success'] == true;
+    } catch (e) {
+      debugPrint('Check-in Error: $e');
+      return false;
+    }
   }
 }

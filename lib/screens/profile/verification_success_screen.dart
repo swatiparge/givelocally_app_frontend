@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import 'my_donations_screen.dart';
@@ -256,11 +257,12 @@ class VerificationSuccessScreen extends StatelessWidget {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: imageUrl.isNotEmpty
-                          ? Image.network(
-                              imageUrl,
+                          ? CachedNetworkImage(
+                              imageUrl: imageUrl,
                               width: 60,
                               height: 60,
                               fit: BoxFit.cover,
+                              memCacheWidth: 120,
                             )
                           : Container(
                               width: 60,

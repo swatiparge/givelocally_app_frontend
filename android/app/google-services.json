@@ -13,7 +13,12 @@
           "package_name": "com.givelocally.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "8929213204-6csurvgfjb7vnvdm1bet1ma2j4fvd3on.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyC4fZN8R3i1PvyYT4f03UMWU5oYB2UXIpU"
@@ -21,7 +26,41 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "8929213204-6csurvgfjb7vnvdm1bet1ma2j4fvd3on.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:8929213204:android:1c97d7712bf1b96d9fe001",
+        "android_client_info": {
+          "package_name": "org.givelocally.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "8929213204-6csurvgfjb7vnvdm1bet1ma2j4fvd3on.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC4fZN8R3i1PvyYT4f03UMWU5oYB2UXIpU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "8929213204-6csurvgfjb7vnvdm1bet1ma2j4fvd3on.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

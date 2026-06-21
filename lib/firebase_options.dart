@@ -46,19 +46,18 @@ class DefaultFirebaseOptions {
     messagingSenderId: '8929213204',
     projectId: 'givelocally-dev',
     authDomain: 'givelocally-dev.firebaseapp.com',
-    databaseURL:
-        'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
-    storageBucket: 'givelocally-dev.appspot.com',
+    databaseURL: 'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'givelocally-dev.firebasestorage.app',
+    measurementId: 'G-R8HK4FSEJ0',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyC4fZN8R3i1PvyYT4f03UMWU5oYB2UXIpU',
-    appId: '1:8929213204:android:def4360a6374d72e9fe001',
+    appId: '1:8929213204:android:1c97d7712bf1b96d9fe001',
     messagingSenderId: '8929213204',
     projectId: 'givelocally-dev',
-    databaseURL:
-        'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
-    storageBucket: 'givelocally-dev.appspot.com',
+    databaseURL: 'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'givelocally-dev.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
@@ -66,9 +65,8 @@ class DefaultFirebaseOptions {
     appId: '1:8929213204:ios:1265c0c97ce4a95f9fe001',
     messagingSenderId: '8929213204',
     projectId: 'givelocally-dev',
-    databaseURL:
-        'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
-    storageBucket: 'givelocally-dev.appspot.com',
+    databaseURL: 'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'givelocally-dev.firebasestorage.app',
     iosBundleId: 'com.example.givelocallyApp',
   );
 
@@ -77,9 +75,8 @@ class DefaultFirebaseOptions {
     appId: '1:8929213204:ios:1265c0c97ce4a95f9fe001',
     messagingSenderId: '8929213204',
     projectId: 'givelocally-dev',
-    databaseURL:
-        'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
-    storageBucket: 'givelocally-dev.appspot.com',
+    databaseURL: 'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'givelocally-dev.firebasestorage.app',
     iosBundleId: 'com.example.givelocallyApp',
   );
 
@@ -89,8 +86,9 @@ class DefaultFirebaseOptions {
     messagingSenderId: '8929213204',
     projectId: 'givelocally-dev',
     authDomain: 'givelocally-dev.firebaseapp.com',
-    databaseURL:
-        'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
-    storageBucket: 'givelocally-dev.appspot.com',
+    databaseURL: 'https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'givelocally-dev.firebasestorage.app',
+    measurementId: 'G-DDG48G26ZG',
   );
+
 }

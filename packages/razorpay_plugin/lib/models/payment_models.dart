@@ -53,9 +53,7 @@ class RazorpayConfig {
 
   /// Validate configuration
   bool get isValid {
-    return keyId.isNotEmpty &&
-        keyId.startsWith('rzp_') &&
-        merchantName.isNotEmpty &&
+    return merchantName.isNotEmpty &&
         amount > 0;
   }
 }
@@ -134,6 +132,6 @@ class RazorpayTransaction {
 }
 
 /// Callback types
-typedef PaymentSuccessCallback = void Function(String paymentId);
+typedef PaymentSuccessCallback = void Function(String orderId, String keyId);
 typedef PaymentErrorCallback = void Function(String error);
 typedef PickupVerifyCallback = void Function(bool success, String? error);

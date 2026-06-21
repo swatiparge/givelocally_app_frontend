@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -374,11 +375,12 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: imageUrl.isNotEmpty
-                        ? Image.network(
-                            imageUrl,
+                        ? CachedNetworkImage(
+                            imageUrl: imageUrl,
                             width: 60,
                             height: 60,
                             fit: BoxFit.cover,
+                            memCacheWidth: 120,
                           )
                         : Container(
                             width: 60,

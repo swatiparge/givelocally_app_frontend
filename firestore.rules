@@ -50,6 +50,19 @@ service cloud.firestore {
       allow update: if isAuthenticated() && isOwner(userId) && !isBanned();
       // No deletes (use is_banned flag instead)
       allow delete: if false;
+
+      // ============================================
+      // NOTIFICATIONS SUBCOLLECTION
+      // ============================================
+      match /notifications/{notificationId} {
+        // Users can only read their own notifications
+        allow read: if isAuthenticated() && isOwner(userId);
+        // Users can mark their own notifications as read
+        allow update: if isAuthenticated() && isOwner(userId) 
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+        // No client-side creates or deletes (managed by backend)
+        allow create, delete: if false;
+      }
     }
 
     // ============================================
@@ -76,8 +89,16 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       // Only non-banned users can create
       allow create: if isAuthenticated() && request.resource.data.donorId == request.auth.uid && !isBanned();
-      // Only donor can update (except reserved/completed status)
-      allow update: if isAuthenticated() && resource.data.donorId == request.auth.uid && !isBanned() && request.resource.data.status != 'reserved';
+      // Only donor can update their own donation (cannot set to reserved themselves)
+      allow update: if isAuthenticated() && resource.data.donorId == request.auth.uid && !isBanned() && request.resource.data.status != 'reserved'
+        // Any authenticated non-banned user can claim an active donation (set status=reserved + claimed_by=self)
+        || (
+          isAuthenticated() && !isBanned() &&
+          resource.data.status == 'active' &&
+          request.resource.data.status == 'reserved' &&
+          request.resource.data.claimed_by == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'claimed_by', 'address_visible'])
+        );
       // System-managed
       allow delete: if false; // Use status: "expired" instead
 

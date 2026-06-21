@@ -109,6 +109,28 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       );
       return;
     }
+    if (name.length > 25) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Name must be 25 characters or less'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    final email = _emailController.text.trim();
+    if (email.isNotEmpty) {
+      final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+      if (!emailRegex.hasMatch(email)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enter a valid email address'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+    }
 
     setState(() => _isLoading = true);
 
@@ -301,6 +323,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                       hint: 'e.g. Rahul Sharma',
                       suffixIcon: Icons.person,
                       fillColor: fieldBg,
+                      maxLength: 25,
                     ),
                     const SizedBox(height: 24),
 
@@ -336,13 +359,14 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                     const SizedBox(height: 24),
 
                     // Email input
-                    _buildLabel('Email ID'),
+                    _buildLabel('Email ID (Optional)'),
                     const SizedBox(height: 8),
                     _buildTextField(
                       controller: _emailController,
                       hint: 'e.g. rahul@example.com',
                       suffixIcon: Icons.email,
                       fillColor: fieldBg,
+                      keyboardType: TextInputType.emailAddress,
                     ),
 
                     const SizedBox(height: 40),
@@ -411,14 +435,19 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
     required String hint,
     required IconData suffixIcon,
     required Color fillColor,
+    int? maxLength,
+    TextInputType? keyboardType,
   }) {
     return TextField(
       controller: controller,
+      maxLength: maxLength,
+      keyboardType: keyboardType,
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(color: Color(0xFFCCCCCC), fontSize: 15),
         filled: true,
         fillColor: fillColor,
+        counterText: maxLength != null ? null : '',
         suffixIcon: Icon(suffixIcon, color: const Color(0xFF8E8E8E), size: 20),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 20,

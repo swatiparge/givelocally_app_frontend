@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:google_maps_plugin/widgets/location_picker.dart';
-import '../../config/default_location.dart';
 
 /// A field widget that displays a map preview and opens a full location picker.
 /// Used in donation forms for selecting pickup location.
@@ -149,8 +148,9 @@ class _DonationLocationPickerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: LocationPicker(
-        initialPosition:
-            initialLocation ?? const LatLng(kDefaultLat, kDefaultLng),
+        // Pass null when no location is set so LocationPicker uses GPS.
+        // Only pass a fixed position when the user has already chosen one.
+        initialPosition: initialLocation,
         config: LocationPickerConfig.donationPickup,
         onLocationSelected: (result) {
           Navigator.pop(context, result);

@@ -5,7 +5,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
-import '../models/user_model.dart';
+import 'package:givelocally_app/models/user_model.dart';
 
 /// Provider for AuthService instance
 ///
@@ -39,29 +39,21 @@ final isAuthenticatedProvider = Provider<bool>((ref) {
 /// Provider for current user model from Firestore
 ///
 /// Returns null if not logged in or user data not loaded
-final userModelProvider = FutureProvider<UserModel?>((ref) async {
+final userModelProvider = Provider<AsyncValue<UserModel?>>((ref) {
   final authService = ref.watch(authServiceProvider);
-  // Access the userModel from AuthService
-  // This will be null initially, then load from Firestore
-  return authService.userModel;
+  return AsyncValue.data(authService.userModel);
 });
 
-/// Provider for user loading state
+// Provider for user loading state
 final userLoadingProvider = Provider<bool>((ref) {
-  final userAsync = ref.watch(userModelProvider);
-  return userAsync.isLoading;
+  final auth = ref.watch(authServiceProvider);
+  return auth.isLoading;
 });
 
 /// Provider for user ID
-///
-/// Returns null if not authenticated
 final userIdProvider = Provider<String?>((ref) {
-  final userAsync = ref.watch(firebaseUserProvider);
-  return userAsync.when(
-    data: (user) => user?.uid,
-    loading: () => null,
-    error: (_, __) => null,
-  );
+  final auth = ref.watch(authServiceProvider);
+  return auth.firebaseUser?.uid;
 });
 
 /// Provider for user phone number
@@ -75,75 +67,45 @@ final userPhoneProvider = Provider<String?>((ref) {
 });
 
 /// Provider for user karma points
-///
-/// Returns 0 if user not loaded
 final userKarmaProvider = Provider<int>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.karmaPoints ?? 0,
-    loading: () => 0,
-    error: (_, __) => 0,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.karmaPoints ?? 0;
 });
 
 /// Provider for user profile picture
 final userProfilePictureProvider = Provider<String?>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.profilePicture,
-    loading: () => null,
-    error: (_, __) => null,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.profilePicture;
 });
 
 /// Provider for user name
 final userNameProvider = Provider<String?>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.name,
-    loading: () => null,
-    error: (_, __) => null,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.name;
 });
 
 /// Provider for user area/location
 final userAreaProvider = Provider<String?>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.area,
-    loading: () => null,
-    error: (_, __) => null,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.area;
 });
 
 /// Provider for user trust score
 final userTrustScoreProvider = Provider<int>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.trustScore ?? 50,
-    loading: () => 50,
-    error: (_, __) => 50,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.trustScore ?? 50;
 });
 
 /// Provider for user badges
 final userBadgesProvider = Provider<List<String>>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.badges ?? [],
-    loading: () => [],
-    error: (_, __) => [],
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.badges ?? [];
 });
 
 /// Provider to check if user is banned
 final isUserBannedProvider = Provider<bool>((ref) {
-  final userModelAsync = ref.watch(userModelProvider);
-  return userModelAsync.when(
-    data: (user) => user?.isBanned ?? false,
-    loading: () => false,
-    error: (_, __) => false,
-  );
+  final user = ref.watch(userModelProvider).value;
+  return user?.isBanned ?? false;
 });
 
 /// StateNotifier for Auth Operations

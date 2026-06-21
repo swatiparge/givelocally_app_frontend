@@ -6,6 +6,7 @@ import '../razorpay_auth_capture.dart';
 /// WF-20: Receiver clicks "Pay ₹9" to reserve item
 class PaymentPromptScreen extends StatefulWidget {
   final String donationId;
+  final String donorId;
   final String donorName;
   final String itemTitle;
   final String userPhone;
@@ -17,6 +18,7 @@ class PaymentPromptScreen extends StatefulWidget {
   const PaymentPromptScreen({
     super.key,
     required this.donationId,
+    required this.donorId,
     required this.donorName,
     required this.itemTitle,
     required this.userPhone,
@@ -54,9 +56,10 @@ class _PaymentPromptScreenState extends State<PaymentPromptScreen> {
 
     await _paymentService.startPayment(
       donationId: widget.donationId,
+      donorId: widget.donorId,
       userPhone: widget.userPhone,
       userEmail: widget.userEmail,
-      onSuccess: (paymentId) {
+      onSuccess: (orderId, dynamicKey) {
         widget.onSuccess?.call();
         _showSuccessDialog();
       },
@@ -152,7 +155,7 @@ class _PaymentPromptScreenState extends State<PaymentPromptScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'This fee is non-refundable and helps us maintain the platform.',
+                    'This fee is non-refundable and helps us maintain the platform. Once paid, you\'ll receive the donor\'s contact details to coordinate pickup.',
                     style: TextStyle(fontSize: 14, color: Colors.grey),
                     textAlign: TextAlign.center,
                   ),

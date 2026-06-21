@@ -43,7 +43,9 @@ class RequestedItemsScreen extends ConsumerWidget {
                   itemCount: snapshot.data!.docs.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
-                    final data = snapshot.data!.docs[index].data() as Map<String, dynamic>;
+                    final data =
+                        snapshot.data!.docs[index].data()
+                            as Map<String, dynamic>;
                     return _buildRequestItemCard(data);
                   },
                 );
@@ -59,32 +61,89 @@ class RequestedItemsScreen extends ConsumerWidget {
         children: [
           Icon(Icons.flag_outlined, size: 80, color: Colors.grey.shade300),
           const SizedBox(height: 16),
-          const Text("No requests found", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1A1C1E))),
+          const Text(
+            "No requests found",
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1A1C1E),
+            ),
+          ),
           const SizedBox(height: 8),
-          const Text("Your active requests will appear here.", style: TextStyle(color: Colors.grey, fontSize: 14)),
+          const Text(
+            "Your active requests will appear here.",
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildRequestItemCard(Map<String, dynamic> data) {
+    final category = data['category'] ?? 'unknown';
+    final verificationStatus = data['verification_status'] ?? 'approved';
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 2))],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         children: [
-          const Icon(Icons.water_drop, color: Colors.redAccent, size: 24),
+          Icon(
+            category.contains('blood') ? Icons.water_drop : Icons.inventory,
+            color: Colors.redAccent,
+            size: 24,
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(data['title'] ?? "Request", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                Text(data['hospital_name'] ?? "Hospital", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Text(
+                  data['title'] ?? "Request",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+                Text(
+                  data['hospital_name'] ?? "Hospital",
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                // Show verification status if blood request
+                if (category == 'blood' && verificationStatus != 'approved')
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: verificationStatus == 'pending'
+                          ? Colors.orange.withOpacity(0.1)
+                          : Colors.red.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      verificationStatus.toUpperCase(),
+                      style: TextStyle(
+                        color: verificationStatus == 'pending'
+                            ? Colors.orange.shade700
+                            : Colors.red.shade700,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -97,8 +156,18 @@ class RequestedItemsScreen extends ConsumerWidget {
   Widget _buildStatusBadge(String status) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: Colors.green.withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
-      child: Text(status.toUpperCase(), style: const TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.bold)),
+      decoration: BoxDecoration(
+        color: Colors.green.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        status.toUpperCase(),
+        style: const TextStyle(
+          color: Colors.green,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
     );
   }
 }

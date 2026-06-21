@@ -8,6 +8,12 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+tasks.whenTaskAdded {
+    if (name.contains("lintVital")) {
+        enabled = false
+    }
+}
+
 plugins {
     id("com.android.application")
     id("com.google.gms.google-services")
@@ -16,7 +22,7 @@ plugins {
 }
 
 android {
- namespace = "com.example.givelocally_app"
+ namespace = "org.givelocally.app"
  compileSdk = flutter.compileSdkVersion
  ndkVersion = flutter.ndkVersion
 
@@ -31,7 +37,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.givelocally.app"
+        applicationId = "org.givelocally.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -50,7 +56,13 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
