@@ -63,7 +63,7 @@ class ChatListNotifier
   void _init() {
     loadChats();
     _refreshTimer = Timer.periodic(
-      const Duration(seconds: 10),
+      const Duration(seconds: 60),
       (_) => refreshChats(),
     );
   }
@@ -168,7 +168,7 @@ class ChatMessagesNotifier
   void _init() {
     loadMessages();
     _refreshTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(seconds: 30),
       (_) => refreshMessages(),
     );
   }

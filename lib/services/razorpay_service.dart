@@ -57,6 +57,19 @@ class RazorpayService {
           });
 
       debugPrint("Transaction created: ${transactionRef.id}");
+
+      // Mark the donation as reserved so the list card shows the stamp
+      if (_lastDonationId.isNotEmpty) {
+        await FirebaseFirestore.instance
+            .collection('donations')
+            .doc(_lastDonationId)
+            .update({
+          'status': 'reserved',
+          'receiverId': _currentUserId,
+          'transactionId': transactionRef.id,
+        });
+        debugPrint("Donation $_lastDonationId marked as reserved");
+      }
     } catch (e) {
       debugPrint("Error creating transaction: $e");
     }

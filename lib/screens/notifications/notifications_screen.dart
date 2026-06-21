@@ -1,14 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import '../../services/api_service.dart';
 import '../../providers/notification_provider.dart';
-import '../../services/fcm_service.dart';
-import '../../widgets/notification_tester.dart';
-import '../chat/chat_screen.dart';
-import '../home/donation_detail_screen.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
@@ -18,83 +12,17 @@ class NotificationsScreen extends ConsumerStatefulWidget {
       _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
-    with WidgetsBindingObserver {
-  final ApiService _apiService = ApiService();
-
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadNotifications();
-      _clearNewNotificationFlag();
+      ref.read(notificationNotifierProvider.notifier).clearNewNotificationFlag();
     });
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh notifications when app comes to foreground
-    if (state == AppLifecycleState.resumed) {
-      debugPrint('NOTIFICATIONS_SCREEN: App resumed, refreshing...');
-      _loadNotifications();
-    }
-  }
-
   Future<void> _loadNotifications() async {
-    debugPrint("NOTIFICATIONS_SCREEN: Starting to load notifications...");
-    final notifier = ref.read(notificationNotifierProvider.notifier);
-    notifier.setLoading(true);
-
-    try {
-      final notifications = await _apiService.getNotifications();
-      debugPrint(
-        "NOTIFICATIONS_SCREEN: Got ${notifications.length} notifications from backend",
-      );
-
-      // Get current local notifications count
-      final currentState = ref.read(notificationNotifierProvider);
-      debugPrint(
-        "NOTIFICATIONS_SCREEN: Current local notifications: ${currentState.notifications.length}",
-      );
-
-      // Debug: print first notification if exists
-      if (notifications.isNotEmpty) {
-        debugPrint(
-          "NOTIFICATIONS_SCREEN: First backend notification: ${notifications.first}",
-        );
-      }
-
-      if (mounted) {
-        notifier.setNotifications(notifications.cast<Map<String, dynamic>>());
-
-        // Check result
-        final newState = ref.read(notificationNotifierProvider);
-        debugPrint(
-          "NOTIFICATIONS_SCREEN: After merge - total: ${newState.notifications.length}, unread: ${newState.unreadCount}",
-        );
-      }
-    } catch (e, stackTrace) {
-      debugPrint("NOTIFICATIONS_SCREEN: Error: $e");
-      debugPrint("NOTIFICATIONS_SCREEN: StackTrace: $stackTrace");
-      if (mounted) {
-        notifier.setError(e.toString());
-      }
-    } finally {
-      if (mounted) {
-        notifier.setLoading(false);
-      }
-    }
-  }
-
-  void _clearNewNotificationFlag() {
-    ref.read(notificationNotifierProvider.notifier).clearNewNotificationFlag();
+    ref.read(notificationNotifierProvider.notifier).reinitStream();
   }
 
   @override
@@ -115,15 +43,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
           onPressed: () => context.pop(),
         ),
         actions: [
-          // Debug button to force refresh
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.black),
-            onPressed: () {
-              debugPrint('NOTIFICATIONS_SCREEN: Manual refresh triggered');
-              _loadNotifications();
-            },
-            tooltip: 'Refresh notifications',
-          ),
           if (notificationState.unreadCount > 0)
             TextButton(
               onPressed: () {
@@ -153,10 +72,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
             Icon(Icons.error_outline, size: 64, color: Colors.grey[400]),
             const SizedBox(height: 16),
             Text(
-              "Error loading notifications",
-              style: TextStyle(color: Colors.grey[600]),
+              "Couldn't load notifications",
+              style: TextStyle(color: Colors.grey[600], fontSize: 16),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadNotifications,
               child: const Text('Retry'),
@@ -182,144 +101,29 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const NotificationTester(), // ADD THIS FOR TESTING
-          const SizedBox(height: 24),
-          const Icon(Icons.notifications_none, size: 80, color: Colors.grey),
-          const SizedBox(height: 16),
-          const Text(
-            "No notifications yet",
-            style: TextStyle(
-              fontSize: 18,
-              color: Colors.grey,
-              fontWeight: FontWeight.w500,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.notifications_none, size: 80, color: Colors.grey[300]),
+            const SizedBox(height: 20),
+            const Text(
+              "No notifications yet",
+              style: TextStyle(
+                fontSize: 18,
+                color: Colors.black87,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            "We'll notify you when someone lists an item or sends a message.",
-            style: TextStyle(color: Colors.grey),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          // Show local FCM message status
-          Consumer(
-            builder: (context, ref, child) {
-              final state = ref.watch(notificationNotifierProvider);
-              if (state.notifications.isNotEmpty) {
-                return Container();
-              }
-              return const Text(
-                "Note: Message notifications are captured locally.",
-                style: TextStyle(color: Colors.orange, fontSize: 12),
-                textAlign: TextAlign.center,
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          // Debug: Show FCM token status
-          Consumer(
-            builder: (context, ref, child) {
-              return Column(
-                children: [
-                  ElevatedButton.icon(
-                    onPressed: _loadNotifications,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Check for Notifications'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: () {
-                      // Show FCM debug info
-                      _showFcmDebugDialog();
-                    },
-                    child: const Text(
-                      'Debug FCM Status',
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showFcmDebugDialog() {
-    final fcmService = ref.read(fcmServiceProvider);
-    final currentToken = fcmService.currentToken;
-    final notificationState = ref.read(notificationNotifierProvider);
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('FCM Debug Info'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('FCM Available: ${fcmService.isAvailable}'),
-              const SizedBox(height: 8),
-              Text(
-                'Token: ${currentToken != null ? "${currentToken.substring(0, currentToken.length > 20 ? 20 : currentToken.length)}..." : "Not set"}',
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Local notifications: ${notificationState.notifications.length}',
-              ),
-              const SizedBox(height: 8),
-              if (notificationState.notifications.isNotEmpty)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Notifications:',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    ...notificationState.notifications
-                        .take(5)
-                        .map(
-                          (n) => Text(
-                            '• ${n['type'] ?? 'unknown'}: ${n['title'] ?? 'no title'}',
-                          ),
-                        ),
-                  ],
-                ),
-              const SizedBox(height: 16),
-              const Text(
-                'Check Firebase Console Functions Logs to see if notifications are being sent.',
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Common issues:',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text('• Backend Cloud Function not triggering'),
-              const Text('• FCM token not saved to Firestore'),
-              const Text('• User filtered out (self-notification)'),
-            ],
-          ),
+            const SizedBox(height: 8),
+            Text(
+              "You'll be notified when someone lists a nearby item, requests something, or sends you a message.",
+              style: TextStyle(color: Colors.grey[500], fontSize: 14, height: 1.5),
+              textAlign: TextAlign.center,
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              // Force reload
-              _loadNotifications();
-              Navigator.pop(context);
-            },
-            child: const Text('Refresh'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }
@@ -335,10 +139,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     final bool isRead = notification['isRead'] ?? false;
     final String notificationId = notification['id'] ?? '';
 
-    // Build display body based on notification type
     String displayBody = body;
     if (type == 'reservation') {
-      // For reservation, show: "{ReceiverName} has reserved your {item}"
       displayBody = body
           .replaceAll('Someone', receiverName)
           .replaceAll('your item', 'your ${notification['title'] ?? 'item'}');
@@ -358,7 +160,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: isRead ? Colors.white : Colors.green.withOpacity(0.05),
+          color: isRead ? Colors.white : Colors.green.withValues(alpha: 0.05),
           border: Border(bottom: BorderSide(color: Colors.grey[100]!)),
         ),
         child: Row(
@@ -418,11 +220,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     final String? donationId = notification['donationId'];
     final String type = notification['type'] ?? '';
 
-    debugPrint(
-      "FCM: Tapped notification of type: $type, donationId: $donationId",
-    );
-
-    // Handle navigation based on notification type from backend
     switch (type) {
       case 'chat':
       case 'new_message':
@@ -450,25 +247,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       case 'acceptance':
       case 'payment':
       case 'pickup_code':
+      case 'pickup_complete':
+      case 'received_item':
+      case 'item_request':
+      case 'blood_approved':
         if (donationId != null) {
           context.push(
             '/donation-detail',
             extra: {
               'id': donationId,
-              'title': notification['title'] ?? 'Donation Details',
-              ...notification,
-            },
-          );
-        }
-        break;
-
-      case 'pickup_completed':
-        if (donationId != null) {
-          context.push(
-            '/donation-detail',
-            extra: {
-              'id': donationId,
-              'title': notification['title'] ?? 'Pickup Details',
+              'title': notification['title'] ?? 'Details',
               ...notification,
             },
           );
@@ -476,7 +264,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         break;
 
       default:
-        // Default to donation detail if donationId exists
         if (donationId != null) {
           context.push(
             '/donation-detail',
@@ -510,14 +297,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     Color iconColor;
 
     switch (type) {
-      // Nearby donation - new type from backend
       case 'nearby_donation':
         iconData = Icons.location_on;
         bgColor = Colors.green[50]!;
         iconColor = Colors.green;
         break;
-
-      // Reservation and acceptance
       case 'acceptance':
       case 'donation_reserved':
       case 'reservation':
@@ -525,38 +309,34 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         bgColor = Colors.green[50]!;
         iconColor = Colors.green;
         break;
-
-      // New donations
       case 'donation_listed':
       case 'new_donation':
         iconData = Icons.card_giftcard;
         bgColor = Colors.orange[50]!;
         iconColor = Colors.orange;
         break;
-
-      // Payment related
-      case 'payment':
-        iconData = Icons.account_balance_wallet_outlined;
+      case 'item_request':
+        iconData = Icons.campaign_outlined;
         bgColor = Colors.blue[50]!;
         iconColor = Colors.blue;
         break;
-
-      // Pickup related
       case 'pickup_code':
-      case 'pickup_completed':
-        iconData = Icons.lock_outline;
+      case 'pickup_complete':
+      case 'received_item':
+        iconData = Icons.check_circle_outline;
         bgColor = Colors.amber[50]!;
-        iconColor = Colors.amber;
+        iconColor = Colors.amber[700]!;
         break;
-
-      // Karma and rewards
+      case 'blood_approved':
+        iconData = Icons.bloodtype_outlined;
+        bgColor = Colors.red[50]!;
+        iconColor = Colors.red;
+        break;
       case 'karma':
         iconData = Icons.stars;
         bgColor = Colors.purple[50]!;
         iconColor = Colors.purple;
         break;
-
-      // Chat and messages
       case 'chat':
       case 'new_message':
       case 'message':
@@ -564,7 +344,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         bgColor = Colors.teal[50]!;
         iconColor = Colors.teal;
         break;
-
       default:
         iconData = Icons.notifications_outlined;
         bgColor = Colors.grey[100]!;
@@ -595,16 +374,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     final now = DateTime.now();
     final difference = now.difference(dt);
 
-    if (difference.inMinutes < 1) {
-      return "Just now";
-    } else if (difference.inMinutes < 60) {
-      return "${difference.inMinutes} min${difference.inMinutes > 1 ? 's' : ''} ago";
-    } else if (difference.inHours < 24) {
-      return "${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago";
-    } else if (difference.inDays == 1) {
-      return "Yesterday, ${DateFormat.jm().format(dt)}";
-    } else {
-      return DateFormat('MMM d').format(dt);
+    if (difference.inMinutes < 1) return "Just now";
+    if (difference.inMinutes < 60) {
+      return "${difference.inMinutes}m ago";
     }
+    if (difference.inHours < 24) {
+      return "${difference.inHours}h ago";
+    }
+    if (difference.inDays == 1) {
+      return "Yesterday, ${DateFormat.jm().format(dt)}";
+    }
+    return DateFormat('MMM d').format(dt);
   }
 }

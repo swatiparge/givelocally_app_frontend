@@ -11,12 +11,16 @@ class AppHeader extends ConsumerWidget implements PreferredSizeWidget {
   final String location;
   final VoidCallback onMenuTap;
   final VoidCallback? onLocationTap;
+  final bool showBackButton;
+  final VoidCallback? onBackTap;
 
   const AppHeader({
     super.key,
     this.location = "Indiranagar, Bangalore",
     required this.onMenuTap,
     this.onLocationTap,
+    this.showBackButton = false,
+    this.onBackTap,
   });
 
   @override
@@ -34,6 +38,14 @@ class AppHeader extends ConsumerWidget implements PreferredSizeWidget {
       titleSpacing: 16,
       title: Row(
         children: [
+          if (showBackButton)
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: InkWell(
+                onTap: onBackTap ?? () => context.pop(),
+                child: const Icon(Icons.arrow_back, color: Colors.black, size: 24),
+              ),
+            ),
           // --- LEFT SIDE: LOGO & LOCATION ---
           Expanded(
             child: Column(

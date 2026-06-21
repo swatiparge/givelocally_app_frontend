@@ -1,6 +1,8 @@
 // lib/widgets/ListView/urgent_blood_request_card.dart
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../routes/app_router.dart';
+import '../../services/user_doc_cache.dart';
 
 class UrgentBloodRequestCard extends StatelessWidget {
   final Map<String, dynamic> donation;
@@ -13,13 +15,22 @@ class UrgentBloodRequestCard extends StatelessWidget {
   });
 
   String _getExpiryLabel(Map<String, dynamic>? pickupWindow) {
-    if (pickupWindow == null || pickupWindow['end_date'] == null)
-      return "Urgent";
+    if (pickupWindow == null || pickupWindow['end_date'] == null) return "Urgent";
 
-    final endSeconds = pickupWindow['end_date']['_seconds'] as int;
+    final endData = pickupWindow['end_date'];
+    int endSeconds = 0;
+    if (endData is Map) {
+      endSeconds = endData['_seconds'] as int;
+    } else if (endData is Timestamp) {
+      endSeconds = endData.seconds;
+    } else if (endData is int) {
+      endSeconds = endData;
+    }
+
+    if (endSeconds == 0) return "Urgent";
+
     final endTime = DateTime.fromMillisecondsSinceEpoch(endSeconds * 1000);
     final now = DateTime.now();
-
     final difference = endTime.difference(now);
 
     if (difference.isNegative) return "Expired";
@@ -27,187 +38,197 @@ class UrgentBloodRequestCard extends StatelessWidget {
     return "Expires in ${difference.inMinutes}m";
   }
 
+  String _formatDistance(dynamic value) {
+    if (value == null) return "";
+    if (value is num) {
+      if (value < 1) return "${(value * 1000).toInt()}m";
+      return "${value.toStringAsFixed(1)}km";
+    }
+    final numValue = double.tryParse(value.toString());
+    if (numValue != null) {
+      if (numValue < 1) return "${(numValue * 1000).toInt()}m";
+      return "${numValue.toStringAsFixed(1)}km";
+    }
+    return "";
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Mapping API data to local variables
-    final bloodType =
-        donation['blood_group'] ?? donation['blood_type'] ?? 'Unknown';
+    final bloodType = donation['blood_group'] ?? donation['blood_type'] ?? 'Unknown';
     final hospitalName = donation['hospital_name'] ?? 'Local Hospital';
     final urgency = donation['urgency'] ?? 'standard';
     final isCritical = urgency == 'critical';
-    final distance =
-        donation['distance'] ?? '0.5km'; // Usually calculated by geofire logic
-
-    // Updated to use 'username' as requested, with fallbacks
+    final distance = _formatDistance(donation['distance']);
     final userName = donation['username'] ?? donation['userName'] ?? donation['donorName'] ?? donation['name'] ?? "Donor";
-
     final pickupWindow = donation['pickup_window'] as Map<String, dynamic>?;
 
-    String? imageUrl;
-    final images = donation['images'];
-    if (images is List && images.isNotEmpty && images.first is String) {
-      imageUrl = images.first as String;
-    } else if (images is String) {
-      imageUrl = images;
-    }
-
-    final bool canShowImage =
-        imageUrl != null &&
-        imageUrl.startsWith('http') &&
-        !imageUrl.toLowerCase().endsWith('.pdf');
-
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: EdgeInsets.zero,
       decoration: BoxDecoration(
-        color: isCritical ? Colors.red.shade50 : Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isCritical ? Colors.red.shade100 : Colors.blue.shade100,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (canShowImage)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.network(
-                  imageUrl,
-                  height: 120,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    height: 120,
-                    width: double.infinity,
-                    color: Colors.black.withOpacity(0.04),
-                    child: const Center(
-                      child: Icon(Icons.bloodtype, color: Colors.redAccent),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isCritical
-                      ? Colors.red.shade600
-                      : Colors.blue.shade600,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  isCritical ? "CRITICAL REQUEST" : "BLOOD REQUEST",
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              if (isPostedByMe) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.green.shade600,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text(
-                    "POSTED BY YOU",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-              const Spacer(),
-              Icon(
-                Icons.timer_outlined,
-                size: 14,
-                color: isCritical ? Colors.red.shade600 : Colors.blue.shade600,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                _getExpiryLabel(pickupWindow),
-                style: TextStyle(
-                  color: isCritical
-                      ? Colors.red.shade600
-                      : Colors.blue.shade600,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            "$bloodType Blood Needed",
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Icon(
-                Icons.local_hospital_outlined,
-                size: 14,
-                color: Colors.grey.shade600,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  "$hospitalName • $distance away",
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 12,
-                backgroundColor: isCritical
-                    ? Colors.red.shade200
-                    : Colors.blue.shade200,
-                child: const Icon(Icons.person, size: 14, color: Colors.white),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                isPostedByMe ? "Requested by You" : "Req. by $userName",
-                style: const TextStyle(fontSize: 13),
-              ),
-              const Spacer(),
-              if (!isPostedByMe)
-                ElevatedButton(
-                  onPressed: () {
-                    // Navigate to WF-16: Donation Detail Screen
-                    context.goToDonationDetail(donation);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isCritical
-                        ? Colors.red.shade600
-                        : Colors.blue.shade600,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: const Text("Donate"),
-                ),
-            ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Left Border Indicator
+            Container(
+              width: 3,
+              color: isCritical ? Colors.red.shade600 : Colors.blue.shade600,
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header Row: Status & Expiry
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isCritical ? Colors.red.shade50 : Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            isCritical ? "URGENT" : "BLOOD REQUEST",
+                            style: TextStyle(
+                              color: isCritical ? Colors.red.shade700 : Colors.blue.shade700,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isCritical ? Colors.red.shade50 : Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _getExpiryLabel(pickupWindow),
+                            style: TextStyle(
+                              color: isCritical ? Colors.red.shade700 : Colors.blue.shade700,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    // Title
+                    Text(
+                      "$bloodType Blood Needed Immediately",
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF1A1C1E),
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    // Hospital Info
+                    Text(
+                      "$hospitalName • $distance away",
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade600,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    // Footer Row: Requester & Button
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: _buildRequesterInfo(
+                            donation['donorId'] ??
+                                donation['donor_id'] ??
+                                donation['userId'] ??
+                                donation['user_id'] ??
+                                '',
+                            userName,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (!isPostedByMe)
+                          ElevatedButton(
+                            onPressed: () => context.goToDonationDetail(donation),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isCritical ? Colors.red.shade600 : Colors.blue.shade600,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              minimumSize: const Size(0, 28),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text(
+                              "Donate",
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRequesterInfo(String userId, String fallbackName) {
+    return FutureBuilder<DocumentSnapshot?>(
+      future: UserDocCache.get(userId),
+      builder: (context, snapshot) {
+        String displayName = fallbackName;
+
+        if (snapshot.hasData && snapshot.data != null && snapshot.data!.exists) {
+          final data = snapshot.data!.data() as Map<String, dynamic>?;
+          final name = data?['name'] ??
+              data?['userName'] ??
+              data?['username'] ??
+              data?['displayName'] ??
+              data?['display_name'];
+          if (name != null && name.toString().trim().isNotEmpty) {
+            displayName = name.toString();
+          }
+        }
+
+        return Text(
+          isPostedByMe ? "Req. by You" : "Req. by $displayName",
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF555555),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
     );
   }
 }

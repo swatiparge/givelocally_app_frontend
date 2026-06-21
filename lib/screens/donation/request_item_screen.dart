@@ -1,19 +1,160 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import '../../services/api_service.dart';
+import '../../services/geolocation_service.dart';
+import '../../providers/donations_provider.dart';
+import '../../providers/auth_provider.dart';
 
-class RequestItemScreen extends StatefulWidget {
+class RequestItemScreen extends ConsumerStatefulWidget {
   const RequestItemScreen({super.key});
 
   @override
-  State<RequestItemScreen> createState() => _RequestItemScreenState();
+  ConsumerState<RequestItemScreen> createState() => _RequestItemScreenState();
 }
 
-class _RequestItemScreenState extends State<RequestItemScreen> {
+class _RequestItemScreenState extends ConsumerState<RequestItemScreen> {
   final TextEditingController _itemNameController = TextEditingController();
   final TextEditingController _reasonController = TextEditingController();
   String? _selectedCategory;
   int _quantity = 1;
   String _selectedCondition = 'New';
   bool _notifyMe = false;
+  bool _isLoading = false;
+  DateTime? _selectedDate;
+  TimeOfDay? _selectedTime;
+
+  @override
+  void dispose() {
+    _itemNameController.dispose();
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitRequest() async {
+    if (_itemNameController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter an item name')),
+      );
+      return;
+    }
+    if (_selectedCategory == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select a category')),
+      );
+      return;
+    }
+    if (_reasonController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please provide a reason')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final apiService = ApiService();
+      
+      // Start with no location — must be detected
+      double? lat;
+      double? lng;
+      String city = 'unknown';
+      
+      // Step 1: Try GPS first (most accurate)
+      try {
+        final position = await GeolocationService.getCurrentPosition();
+        if (position != null) {
+          lat = position.latitude;
+          lng = position.longitude;
+          debugPrint("RequestItemScreen: GPS location detected: $lat, $lng");
+        }
+      } catch (e) {
+        debugPrint("RequestItemScreen: Error getting GPS location: $e");
+      }
+      
+      // Step 2: Fall back to user profile location if GPS failed
+      if (lat == null || lng == null) {
+        final user = ref.read(userModelProvider).value;
+        if (user != null && user.latitude != null && user.longitude != null) {
+          lat = user.latitude!;
+          lng = user.longitude!;
+          debugPrint("RequestItemScreen: Using user profile location: $lat, $lng");
+        }
+      }
+      
+      // Step 3: Validate that we have a location
+      if (lat == null || lng == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Unable to detect your location. Please enable location services and try again.'),
+              duration: Duration(seconds: 4),
+            ),
+          );
+          setState(() => _isLoading = false);
+        }
+        return;
+      }
+      
+      // Step 4: Derive city from user profile (area or address)
+      final user = ref.read(userModelProvider).value;
+      if (user != null) {
+        if (user.area != null && user.area!.trim().isNotEmpty) {
+          city = user.area!.trim();
+        } else if (user.address != null && user.address!.trim().isNotEmpty) {
+          // Extract city-like portion from address (first meaningful part)
+          city = user.address!.split(',').first.trim();
+        }
+      }
+      
+      debugPrint("RequestItemScreen: Submitting request with lat=$lat, lng=$lng, city=$city");
+      
+      final requestId = await apiService.createItemRequest(
+        itemName: _itemNameController.text.trim(),
+        category: _selectedCategory == 'Toys & Games'
+            ? 'toys_games'
+            : _selectedCategory!.toLowerCase(),
+        quantity: _quantity,
+        desiredCondition: _selectedCondition.toLowerCase(),
+        reason: _reasonController.text.trim(),
+        city: city,
+        latitude: lat,
+        longitude: lng,
+        notifyOnMatch: _notifyMe,
+        preferredDate: _selectedDate != null
+            ? DateFormat('yyyy-MM-dd').format(_selectedDate!)
+            : null,
+        preferredTime: _selectedTime != null
+            ? "${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}"
+            : null,
+      );
+
+      if (mounted) {
+        if (requestId != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Request submitted successfully')),
+          );
+          ref.read(donationRefreshProvider.notifier).refresh();
+          Navigator.pop(context);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to submit request')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +215,7 @@ class _RequestItemScreenState extends State<RequestItemScreen> {
                             value: _selectedCategory,
                             hint: const Text('Select...'),
                             isExpanded: true,
-                            items: ['Furniture', 'Appliances', 'Food', 'Books'].map((String value) {
+                            items: ['Food', 'Appliances', 'Stationery', 'Clothes', 'Toys & Games', 'Furniture', 'Other'].map((String value) {
                               return DropdownMenuItem<String>(
                                 value: value,
                                 child: Text(value),
@@ -200,9 +341,46 @@ class _RequestItemScreenState extends State<RequestItemScreen> {
             ),
             Row(
               children: [
-                Expanded(child: _buildPickerCard(Icons.calendar_today_outlined, 'Date', 'Select Date')),
+                Expanded(
+                  child: _buildPickerCard(
+                    Icons.calendar_today_outlined,
+                    'Date',
+                    _selectedDate != null
+                        ? DateFormat('MMM dd, yyyy').format(_selectedDate!)
+                        : 'Select Date',
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: _selectedDate ?? now,
+                        firstDate: now,
+                        lastDate: now.add(const Duration(days: 365)),
+                      );
+                      if (d != null) {
+                        setState(() => _selectedDate = d);
+                      }
+                    },
+                  ),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _buildPickerCard(Icons.access_time, 'Time', 'Anytime')),
+                Expanded(
+                  child: _buildPickerCard(
+                    Icons.access_time,
+                    'Time',
+                    _selectedTime != null
+                        ? _selectedTime!.format(context)
+                        : 'Anytime',
+                    onTap: () async {
+                      final t = await showTimePicker(
+                        context: context,
+                        initialTime: _selectedTime ?? TimeOfDay.now(),
+                      );
+                      if (t != null) {
+                        setState(() => _selectedTime = t);
+                      }
+                    },
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 24),
@@ -226,21 +404,27 @@ class _RequestItemScreenState extends State<RequestItemScreen> {
             const SizedBox(height: 32),
 
             ElevatedButton(
-              onPressed: () {},
+              onPressed: _isLoading ? null : _submitRequest,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF66BB6A),
                 minimumSize: const Size(double.infinity, 56),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
                 elevation: 0,
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: const [
-                  Text('Submit Request', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward, color: Colors.white),
-                ],
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: const [
+                        Text('Submit Request', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward, color: Colors.white),
+                      ],
+                    ),
             ),
             const SizedBox(height: 16),
             const Center(
@@ -266,28 +450,32 @@ class _RequestItemScreenState extends State<RequestItemScreen> {
     );
   }
 
-  Widget _buildPickerCard(IconData icon, String label, String value) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Icon(icon, size: 18, color: const Color(0xFF66BB6A)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-        ],
+  Widget _buildPickerCard(IconData icon, String label, String value, {required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(icon, size: 18, color: const Color(0xFF66BB6A)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/api_service.dart';
@@ -306,12 +308,6 @@ class _PickupCodeContent extends StatelessWidget {
     final donationId =
         data['donationId']?.toString() ?? data['donation_id']?.toString();
 
-    debugPrint("PICKUP_CODE_CONTENT: data keys = ${data.keys.toList()}");
-    debugPrint(
-      "PICKUP_CODE_CONTENT: pickup_code field = ${data['pickup_code']}",
-    );
-    debugPrint("PICKUP_CODE_CONTENT: extracted pickupCode = $pickupCode");
-
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -368,13 +364,11 @@ class _PickupCodeContent extends StatelessWidget {
   }
 
   String? _extractPickupCode(Map<String, dynamic> data) {
-    debugPrint(
-      "PICKUP_CODE: _extractPickupCode called with keys: ${data.keys.toList()}",
-    );
-    debugPrint("PICKUP_CODE: pickup_code raw value: ${data['pickup_code']}");
-    debugPrint(
-      "PICKUP_CODE: pickup_code type: ${data['pickup_code'].runtimeType}",
-    );
+    if (kDebugMode) {
+      debugPrint(
+        "PICKUP_CODE: _extractPickupCode called with keys: ${data.keys.toList()}",
+      );
+    }
 
     final possibleFields = [
       'pickup_code',
@@ -390,21 +384,14 @@ class _PickupCodeContent extends StatelessWidget {
       final value = data[field];
       if (value != null) {
         final stringValue = value.toString();
-        debugPrint(
-          "PICKUP_CODE: Checking field '$field', value: $value, stringValue: $stringValue",
-        );
         if (stringValue.isNotEmpty &&
             stringValue != '0' &&
             stringValue != 'null') {
-          debugPrint(
-            "PICKUP_CODE: Found valid code in field '$field': $stringValue",
-          );
           return stringValue;
         }
       }
     }
 
-    debugPrint("PICKUP_CODE: No valid code found in data");
     return null;
   }
 
@@ -726,12 +713,13 @@ class _DonorCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: itemImage.isNotEmpty
-                    ? Image.network(
-                        itemImage,
+                    ? CachedNetworkImage(
+                        imageUrl: itemImage,
                         width: 48,
                         height: 48,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
+                        memCacheWidth: 96,
+                        errorWidget: (_, __, ___) => Container(
                           width: 48,
                           height: 48,
                           color: Colors.grey.shade200,

@@ -17,6 +17,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 // geocoding removed - cost optimization (AGENTS.md 8.3.2)
 import '../../services/geolocation_service.dart';
 import '../../services/api_service.dart';
+import 'package:givelocally_app/models/user_model.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../profile/profile_page.dart';
 import '../profile/my_donations_screen.dart';
@@ -24,7 +26,10 @@ import '../profile/received_items_screen.dart';
 import '../chat/chat_list_screen.dart';
 import '../donation/request_item_screen.dart';
 import '../auth/location_confirmation_screen.dart';
-import 'community_coming_soon_screen.dart';
+import '../community/community_hub_screen.dart';
+import '../../providers/admin_provider.dart';
+import '../../routes/app_router.dart';
+import 'package:go_router/go_router.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -41,24 +46,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
   int _refreshKey = 0; // Used to force HomeListContent rebuild
 
   String _currentAddress = kDefaultAddress;
-  LatLng _currentPosition = const LatLng(kDefaultLat, kDefaultLng);
+  // Start with null so widgets can show loading until a real location arrives.
+  LatLng? _currentPosition;
 
   @override
   void initState() {
     super.initState();
-    _detectAndSetLocation();
-    // Initialize chat provider to start polling for messages
-    // This ensures unread counts and chat list stay synchronized
+    // Pre-fill from user profile synchronously (fastest, no I/O needed).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(chatListProvider.notifier).loadChats();
+      if (!mounted) return;
+      final user = ref.read(userModelProvider).value;
+      if (user != null && user.latitude != null && user.longitude != null) {
+        setState(() {
+          _currentPosition = LatLng(user.latitude!, user.longitude!);
+          _currentAddress = user.area ?? user.address ?? kDefaultAddress;
+        });
       }
+      // Then refine with live GPS (may update again if more precise).
+      _detectAndSetLocation();
     });
   }
 
   Future<void> _detectAndSetLocation() async {
     final pos = await GeolocationService.getCurrentPosition();
     if (pos == null || !mounted) return;
+
+    // Check if the detected location is outside India (approx bounding box).
+    // If it's outside, keep any existing position (from user profile) rather than overriding.
+    final isWithinIndia = pos.latitude >= 8.0 && pos.latitude <= 37.0 &&
+                          pos.longitude >= 68.0 && pos.longitude <= 97.0;
+    if (!isWithinIndia) {
+      debugPrint("API_SERVICE: Location ${pos.latitude}, ${pos.longitude} is outside India. Keeping existing coordinates.");
+      
+      // Only set default coordinates if we have absolutely nothing
+      if (_currentPosition == null && mounted) {
+        setState(() {
+          _currentPosition = const LatLng(kDefaultLat, kDefaultLng);
+        });
+      }
+      return;
+    }
 
     final latLng = LatLng(pos.latitude, pos.longitude);
 
@@ -183,6 +210,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<UserModel?>>(userModelProvider, (previous, next) {
+      final userModel = next.value;
+      if (userModel != null && userModel.latitude != null && userModel.longitude != null) {
+        setState(() {
+          _currentPosition = LatLng(userModel.latitude!, userModel.longitude!);
+          _currentAddress = userModel.area ?? userModel.address ?? kDefaultAddress;
+        });
+      }
+    });
+
     final user = ref
         .watch(userModelProvider)
         .when(
@@ -190,6 +227,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
           loading: () => null,
           error: (_, __) => null,
         );
+
+    final isAdminAsync = ref.watch(isAdminProvider);
+    final isAdmin = isAdminAsync.value ?? false;
 
     return Scaffold(
       key: _scaffoldKey,
@@ -410,9 +450,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                   _drawerItem(Icons.settings_outlined, "Settings", () {
                     Navigator.pop(context);
                   }, isComingSoon: true),
+                  _drawerItem(Icons.bug_report_outlined, "Debug Firestore", () async {
+                    Navigator.pop(context);
+                    try {
+                      final snapshot = await FirebaseFirestore.instance.collection('donations').limit(20).get();
+                      final docInfo = snapshot.docs.map((doc) => "${doc.id}: ${doc.data()}").join("\n\n");
+                      showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text("Firestore Donations"),
+                          content: SingleChildScrollView(
+                            child: SelectableText(docInfo.isEmpty ? "No donations found" : docInfo),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text("Close"),
+                            ),
+                          ],
+                        ),
+                      );
+                    } catch (e) {
+                      showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text("Error"),
+                          content: Text(e.toString()),
+                        ),
+                      );
+                    }
+                  }),
                   _drawerItem(Icons.help_outline_rounded, "Help & Support", () {
                     Navigator.pop(context);
                   }),
+
+                  if (isAdmin) ...[
+                    const Divider(height: 32, indent: 24, endIndent: 24),
+                    _drawerSectionTitle("ADMINISTRATION"),
+                    _drawerItem(
+                      Icons.admin_panel_settings_outlined,
+                      "Admin Dashboard",
+                      () {
+                        Navigator.pop(context);
+                        context.push(AppRouter.adminDashboard);
+                      },
+                      hasNotification: isAdmin &&
+                                     (ref.watch(pendingBloodRequestsCountProvider).value ?? 0) > 0,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -424,9 +509,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                 onTap: () async {
                   await ref.read(authServiceProvider).signOut();
                   if (context.mounted) {
-                    Navigator.of(
-                      context,
-                    ).pushNamedAndRemoveUntil('/', (route) => false);
+                    context.go(AppRouter.phoneLogin);
                   }
                 },
                 child: Row(
@@ -473,12 +556,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                         key: ValueKey(
                           _refreshKey,
                         ), // Force rebuild when refreshKey changes
-                        lat: _currentPosition.latitude,
-                        lng: _currentPosition.longitude,
+                        lat: _currentPosition?.latitude ?? kDefaultLat,
+                        lng: _currentPosition?.longitude ?? kDefaultLng,
                         searchQuery: _searchQuery,
                       )
-                    : MapViewScreen(initialPosition: _currentPosition),
-                const CommunityComingSoonScreen(),
+                    : MapViewScreen(initialPosition: _currentPosition ?? const LatLng(kDefaultLat, kDefaultLng)),
+                const CommunityHubScreen(),
                 const ChatListScreen(),
                 const ProfilePage(showBackButton: false),
               ],

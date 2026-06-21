@@ -50,6 +50,11 @@ class AuthService extends ChangeNotifier {
   // CONSTRUCTOR
   // ==========================================
 
+  static String _maskPhone(String phone) {
+    if (phone.length <= 4) return '****';
+    return '${'*' * (phone.length - 4)}${phone.substring(phone.length - 4)}';
+  }
+
   AuthService() {
     // Listen to auth state changes
     _auth.authStateChanges().listen(_onAuthStateChanged);
@@ -110,10 +115,10 @@ class AuthService extends ChangeNotifier {
     _cleanError();
     _currentPhone = phoneNumber;
 
-    debugPrint('🔍 sendOTPWithFirebase called with: $phoneNumber');
+    debugPrint('🔍 sendOTPWithFirebase called with: ${_maskPhone(phoneNumber)}');
 
     if (phoneNumber.isEmpty || !phoneNumber.startsWith('+')) {
-      debugPrint('❌ Invalid phone number format: $phoneNumber');
+      debugPrint('❌ Invalid phone number format: ${_maskPhone(phoneNumber)}');
       _setError('Invalid phone number format');
       _setLoading(false);
       return false;
@@ -138,18 +143,25 @@ class AuthService extends ChangeNotifier {
         verificationFailed: (FirebaseAuthException e) {
           debugPrint('❌ Firebase Auth failed: ${e.code} - ${e.message}');
 
-          // Check if we should fallback to Twilio
+          // Specifically handle App Check failures
+          if (e.message?.contains('App Check') == true || e.code == 'app-not-authorized') {
+            _setError('App Check validation failed. If you are a developer, please check your debug token in the console.');
+            debugPrint('⚠️ APP CHECK FAILURE DETECTED: Ensure your debug token is added to Firebase Console.');
+          }
+
+          // Check if we should fallback to Twilio for other technical issues
           if (e.code == 'too-many-requests' ||
               e.code == 'quota-exceeded' ||
               e.code == 'network-request-failed' ||
-              e.code == 'app-not-authorized' ||
               e.code == 'operation-not-allowed') {
             debugPrint('🔄 Falling back to Twilio due to error: ${e.code}');
             _sendOTPWithTwilio(phoneNumber).then((val) {
               if (!sendCompleter.isCompleted) sendCompleter.complete(val);
             });
           } else {
-            _setError(e.message ?? 'Verification failed');
+            if (_error == null) {
+              _setError(e.message ?? 'Verification failed');
+            }
             _setLoading(false);
             if (!sendCompleter.isCompleted) sendCompleter.complete(false);
           }
@@ -172,7 +184,7 @@ class AuthService extends ChangeNotifier {
       );
 
       return await sendCompleter.future.timeout(
-        const Duration(seconds: 30),
+        const Duration(seconds: 15),
         onTimeout: () {
           debugPrint('⌛ OTP request timed out, falling back to Twilio');
           return _sendOTPWithTwilio(phoneNumber);

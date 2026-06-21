@@ -92,8 +92,9 @@ class UserModel {
     double? lng;
     
     if (data['location'] is GeoPoint) {
-      lat = (data['location'] as GeoPoint).latitude;
-      lng = (data['location'] as GeoPoint).longitude;
+      final geoPoint = data['location'] as GeoPoint;
+      lat = geoPoint.latitude;
+      lng = geoPoint.longitude;
     }
 
     return UserModel(

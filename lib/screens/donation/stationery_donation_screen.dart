@@ -14,8 +14,10 @@ import '../../providers/auth_provider.dart';
 import '../../config/default_location.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/donation/location_picker_field.dart';
+import '../../widgets/donation/photo_picker_field.dart';
 import '../../widgets/donation/donation_success_view.dart';
-import '../profile/my_donations_screen.dart'; // Added import
+import '../profile/my_donations_screen.dart';
+import '../../services/geolocation_service.dart';
 
 class StationeryDonationScreen extends ConsumerStatefulWidget {
   const StationeryDonationScreen({super.key});
@@ -50,10 +52,10 @@ class _StationeryDonationScreenState
   ];
   final List<File> _images = [];
 
-  // Step 2: Location
-  String _selectedAddress = kDefaultAddress;
-  double _lat = kDefaultLat;
-  double _lng = kDefaultLng;
+  // Step 2: Location (0.0 means "not yet chosen by user")
+  String _selectedAddress = '';
+  double _lat = 0.0;
+  double _lng = 0.0;
 
   late final TextEditingController _addressController;
   Timer? _addressDebounce;
@@ -66,14 +68,12 @@ class _StationeryDonationScreenState
     _addressController.addListener(_onAddressTextChanged);
 
     // Pre-fill location from user profile
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final user = ref.read(userModelProvider).value;
-      if (user != null) {
+      if (user != null && user.latitude != null && user.longitude != null) {
         setState(() {
-          if (user.latitude != null && user.longitude != null) {
-            _lat = user.latitude!;
-            _lng = user.longitude!;
-          }
+          _lat = user.latitude!;
+          _lng = user.longitude!;
           if (user.address != null && user.address!.isNotEmpty) {
             _selectedAddress = user.address!;
             _addressController.text = user.address!;
@@ -82,6 +82,25 @@ class _StationeryDonationScreenState
             _addressController.text = user.area!;
           }
         });
+      } else {
+        final pos = await GeolocationService.getCurrentPosition();
+        if (pos != null && mounted) {
+          setState(() {
+            _lat = pos.latitude;
+            _lng = pos.longitude;
+          });
+          try {
+            final placemarks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+            if (placemarks.isNotEmpty && mounted) {
+              final place = placemarks.first;
+              final newAddress = "${place.name ?? ''}, ${place.subLocality ?? ''}, ${place.locality ?? ''}, ${place.postalCode ?? ''}";
+              setState(() {
+                _selectedAddress = newAddress;
+                _addressController.text = newAddress;
+              });
+            }
+          } catch (_) {}
+        }
       }
     });
   }
@@ -142,10 +161,18 @@ class _StationeryDonationScreenState
   Future<void> _submitDonation() async {
     if (!_formKey.currentState!.validate()) return;
 
+    if (_lat == 0.0 || _lng == 0.0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please select a pickup location on the map.")),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
     try {
       final user = FirebaseAuth.instance.currentUser;
       final idToken = await user?.getIdToken();
+      final userModel = ref.read(userModelProvider).value;
 
       // Get App Check token for manual HTTP request
       final appCheckToken = await FirebaseAppCheck.instance.getToken();
@@ -175,6 +202,7 @@ class _StationeryDonationScreenState
         "data": {
           "category": "stationery",
           "stationery_type": stationeryTypeSlug,
+          "donor_name": userModel?.name ?? user?.displayName ?? "",
           "title": "${_category}: ${_class} - ${_board}",
           "description":
               "Complete set for ${_class}. Subjects: ${_selectedSubjects.join(', ')}. Condition: ${_marking}",
@@ -351,7 +379,12 @@ class _StationeryDonationScreenState
             "Readable content, but marked",
           ),
           const SizedBox(height: 25),
-          _buildPhotoSection(),
+          DonationPhotoPicker(
+            images: _images,
+            onAdd: _takePhoto,
+            onRemove: (i) => setState(() => _images.removeAt(i)),
+            hint: 'Please upload at least one photo of the cover and one of an inside page.',
+          ),
           const SizedBox(height: 30),
           _buildTrustGuarantee(),
           const SizedBox(height: 12),
@@ -374,7 +407,7 @@ class _StationeryDonationScreenState
           ),
           const SizedBox(height: 30),
           LocationPickerField(
-            selectedLocation: LatLng(_lat, _lng),
+            selectedLocation: (_lat != 0.0 && _lng != 0.0) ? LatLng(_lat, _lng) : null,
             address: _selectedAddress,
             onLocationSelected: (loc, addr) {
               _suppressAddressSync = true;
@@ -457,100 +490,6 @@ class _StationeryDonationScreenState
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildPhotoSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text("Photos", style: TextStyle(fontWeight: FontWeight.bold)),
-            Text(
-              "${_images.length}/5",
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 90,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _images.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return InkWell(
-                  onTap: _takePhoto,
-                  child: Container(
-                    width: 90,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F8E9),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.green.shade200),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.add_a_photo,
-                          color: Colors.green.shade600,
-                          size: 24,
-                        ),
-                        const Text(
-                          "Add Photo",
-                          style: TextStyle(color: Colors.green, fontSize: 10),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }
-              final imgIndex = index - 1;
-              return Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Image.file(
-                      _images[imgIndex],
-                      width: 90,
-                      height: 90,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  Positioned(
-                    right: 4,
-                    top: 4,
-                    child: InkWell(
-                      onTap: () => setState(() => _images.removeAt(imgIndex)),
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: const BoxDecoration(
-                          color: Colors.black54,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.close,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Please upload at least one photo of the cover and one of an inside page.",
-          style: TextStyle(fontSize: 11, color: Colors.grey),
-        ),
-      ],
     );
   }
 

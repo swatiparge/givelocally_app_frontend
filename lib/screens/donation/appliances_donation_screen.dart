@@ -6,10 +6,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../config/default_location.dart';
 import '../../services/storage_service.dart';
 import '../../services/api_service.dart';
@@ -17,10 +19,19 @@ import '../../providers/auth_provider.dart';
 import '../../providers/donations_provider.dart';
 import '../../widgets/donation/donation_success_view.dart';
 import '../../widgets/donation/location_picker_field.dart';
+import '../../widgets/donation/photo_picker_field.dart';
 import '../profile/my_donations_screen.dart';
+import '../../services/geolocation_service.dart';
 
 class AppliancesDonationScreen extends ConsumerStatefulWidget {
-  const AppliancesDonationScreen({super.key});
+  final String? donationId; // null = create, set = edit
+  final Map<String, dynamic>? existingDonation; // Pre-filled data for edit
+
+  const AppliancesDonationScreen({
+    super.key,
+    this.donationId,
+    this.existingDonation,
+  });
 
   @override
   ConsumerState<AppliancesDonationScreen> createState() =>
@@ -91,10 +102,10 @@ class _AppliancesDonationScreenState
     {'isHeader': false, 'label': 'Other'},
   ];
 
-  // Step 2: Location
-  String _selectedAddress = kDefaultAddress;
-  double _lat = kDefaultLat;
-  double _lng = kDefaultLng;
+  // Step 2: Location (0.0 means "not yet chosen by user")
+  String _selectedAddress = '';
+  double _lat = 0.0;
+  double _lng = 0.0;
 
   late final TextEditingController _addressController;
   Timer? _addressDebounce;
@@ -106,25 +117,88 @@ class _AppliancesDonationScreenState
     _addressController = TextEditingController(text: _selectedAddress);
     _addressController.addListener(_onAddressTextChanged);
 
-    // Pre-fill location from user profile
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final user = ref.read(userModelProvider).value;
-      if (user != null) {
-        setState(() {
-          if (user.latitude != null && user.longitude != null) {
+    // Pre-fill from existing donation if in edit mode
+    if (widget.existingDonation != null) {
+      _populateFromExisting(widget.existingDonation!);
+    } else {
+      // Pre-fill location from user profile (only for new donations)
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final user = ref.read(userModelProvider).value;
+        if (user != null && user.latitude != null && user.longitude != null) {
+          setState(() {
             _lat = user.latitude!;
             _lng = user.longitude!;
+            if (user.address != null && user.address!.isNotEmpty) {
+              _selectedAddress = user.address!;
+              _addressController.text = user.address!;
+            } else if (user.area != null && user.area!.isNotEmpty) {
+              _selectedAddress = user.area!;
+              _addressController.text = user.area!;
+            }
+          });
+        } else {
+          final pos = await GeolocationService.getCurrentPosition();
+          if (pos != null && mounted) {
+            setState(() {
+              _lat = pos.latitude;
+              _lng = pos.longitude;
+            });
+            try {
+              final placemarks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+              if (placemarks.isNotEmpty && mounted) {
+                final place = placemarks.first;
+                final newAddress = "${place.name ?? ''}, ${place.subLocality ?? ''}, ${place.locality ?? ''}, ${place.postalCode ?? ''}";
+                setState(() {
+                  _selectedAddress = newAddress;
+                  _addressController.text = newAddress;
+                });
+              }
+            } catch (_) {}
           }
-          if (user.address != null && user.address!.isNotEmpty) {
-            _selectedAddress = user.address!;
-            _addressController.text = user.address!;
-          } else if (user.area != null && user.area!.isNotEmpty) {
-            _selectedAddress = user.area!;
-            _addressController.text = user.area!;
-          }
-        });
-      }
-    });
+        }
+      });
+    }
+  }
+
+  void _populateFromExisting(Map<String, dynamic> data) {
+    // Populate form fields from existing donation
+    _selectedType = data['title']?.toString().split(' - ').first;
+    _brandController.text = data['brand'] ?? '';
+
+    // Parse purchase year
+    final purchaseYear = data['purchase_year'];
+    if (purchaseYear != null) {
+      _yearController.text = purchaseYear.toString();
+    }
+
+    // Parse condition
+    final workingCondition = data['working_condition'];
+    if (workingCondition == 'minor_issues') {
+      _conditionUI = "Needs Repair";
+    }
+
+    // Parse dimensions
+    final dimensions = data['dimensions'];
+    if (dimensions != null && dimensions is Map) {
+      _lengthController.text = (dimensions['length'] ?? 0).toString();
+      _widthController.text = (dimensions['width'] ?? 0).toString();
+      _heightController.text = (dimensions['height'] ?? 0).toString();
+    }
+
+    _isHeavy = data['is_heavy'] ?? false;
+
+    // Parse location
+    final location = data['location'];
+    if (location != null && location is Map) {
+      _lat = (location['_latitude'] ?? location['latitude'] ?? kDefaultLat)
+          .toDouble();
+      _lng = (location['_longitude'] ?? location['longitude'] ?? kDefaultLng)
+          .toDouble();
+    }
+    _selectedAddress = data['address'] ?? kDefaultAddress;
+    _addressController.text = _selectedAddress;
+
+    // Note: Images cannot be re-uploaded in edit mode - they remain as-is
   }
 
   @override
@@ -244,10 +318,18 @@ class _AppliancesDonationScreenState
       return;
     }
 
+    if (_lat == 0.0 || _lng == 0.0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please select a pickup location on the map.")),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
     try {
       final user = FirebaseAuth.instance.currentUser;
       final idToken = await user?.getIdToken();
+      final userModel = ref.read(userModelProvider).value;
 
       // Get App Check token for manual HTTP request
       final appCheckToken = await FirebaseAppCheck.instance.getToken();
@@ -308,20 +390,16 @@ class _AppliancesDonationScreenState
       final num width = num.tryParse(_widthController.text.trim()) ?? 0;
       final num height = num.tryParse(_heightController.text.trim()) ?? 0;
 
-      // Ensure title is at least 10 characters long for backend validation
-      String title = brand.isEmpty
-          ? "${_selectedType} for donation"
-          : "${_selectedType} - $brand";
-
-      if (title.length < 10) {
-        title = "$title for donation";
-      }
+      final String title = brand.isEmpty
+          ? _selectedType!
+          : "$_selectedType - $brand";
 
       final now = DateTime.now();
       final payload = {
         "data": {
           "category": "appliances",
           "subcategory": subcategoryValue,
+          "donor_name": userModel?.name ?? user?.displayName ?? "",
           "title": title,
           "description":
               "Brand: ${brand.isEmpty ? 'N/A' : brand}. Year: ${_yearController.text}. Heavy: $_isHeavy",
@@ -498,7 +576,7 @@ class _AppliancesDonationScreenState
                   style: TextStyle(
                     fontWeight: isHeader ? FontWeight.bold : FontWeight.normal,
                     color: isHeader ? Colors.green.shade700 : Colors.black87,
-                    fontSize: isHeader ? 12 : 15,
+                    fontSize: isHeader ? 15 : 15,
                   ),
                 ),
               );
@@ -575,8 +653,12 @@ class _AppliancesDonationScreenState
           const SizedBox(height: 25),
           _heavyItemToggle(),
           const SizedBox(height: 25),
-          _buildCameraSection(),
-          _buildImagePreview(),
+          DonationPhotoPicker(
+            images: _images,
+            onAdd: _takePhoto,
+            onRemove: (i) => setState(() => _images.removeAt(i)),
+            hint: 'Take up to 5 live photos to help people trust your listing.',
+          ),
           const SizedBox(height: 30),
           _buildButton("Continue to Location →", _nextStep),
           const SizedBox(height: 40),
@@ -601,7 +683,7 @@ class _AppliancesDonationScreenState
           ),
           const SizedBox(height: 30),
           LocationPickerField(
-            selectedLocation: LatLng(_lat, _lng),
+            selectedLocation: (_lat != 0.0 && _lng != 0.0) ? LatLng(_lat, _lng) : null,
             address: _selectedAddress,
             onLocationSelected: (loc, addr) {
               _suppressAddressSync = true;
@@ -729,90 +811,6 @@ class _AppliancesDonationScreenState
           ),
           const Icon(Icons.local_shipping, color: Colors.grey),
         ],
-      ),
-    );
-  }
-
-  Widget _buildCameraSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.blue.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.camera_alt, color: Colors.blue, size: 30),
-            onPressed: _takePhoto,
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Live photos required",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.blueAccent,
-                  ),
-                ),
-                Text(
-                  "Take up to 5 photos to help people trust your listing.",
-                  style: TextStyle(fontSize: 11, color: Colors.blueGrey),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildImagePreview() {
-    if (_images.isEmpty) return const SizedBox();
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: SizedBox(
-        height: 80,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: _images.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (context, index) => Stack(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.file(
-                  _images[index],
-                  height: 80,
-                  width: 80,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              Positioned(
-                right: 0,
-                top: 0,
-                child: InkWell(
-                  onTap: () => setState(() => _images.removeAt(index)),
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      color: Colors.black54,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 14,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
