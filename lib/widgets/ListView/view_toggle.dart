@@ -11,11 +11,12 @@ class ViewToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      height: 40,
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(20),
+        color: const Color(0xFFF6F8F5),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFE2E8E0), width: 1.5),
       ),
       child: Row(
         children: [
@@ -31,18 +32,28 @@ class ViewToggle extends StatelessWidget {
       child: GestureDetector(
         onTap: () => onChanged(label == "List View"),
         child: Container(
-          margin: const EdgeInsets.all(3),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: isActive ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: isActive ? [BoxShadow(color: Colors.black12, blurRadius: 4)] : [],
+            color: isActive ? const Color(0xFF2E7D32) : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: isActive ? Colors.green : Colors.grey),
+              Icon(
+                icon,
+                size: 18,
+                color: isActive ? Colors.white : Colors.grey.shade600,
+              ),
               const SizedBox(width: 8),
-              Text(label, style: TextStyle(color: isActive ? Colors.green : Colors.grey, fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isActive ? Colors.white : Colors.grey.shade600,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
         ),

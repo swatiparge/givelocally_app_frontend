@@ -22,15 +22,15 @@ class _StatsBanner extends ConsumerWidget {
     final stats = ref.watch(platformStatsProvider);
     return stats.when(
       data: (s) => Container(
-        margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [Color(0xFF43A047), Color(0xFF66BB6A)],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -39,11 +39,11 @@ class _StatsBanner extends ConsumerWidget {
             _StatDivider(),
             _StatItem(label: 'Blood Req.', value: s.bloodRequests),
             _StatDivider(),
-            _StatItem(label: 'Given Away', value: s.itemsGiven),
+            _StatItem(label: 'Received Items', value: s.itemsReceived),
           ],
         ),
       ),
-      loading: () => const SizedBox(height: 44),
+      loading: () => const SizedBox(height: 60),
       error: (_, __) => const SizedBox.shrink(),
     );
   }
@@ -63,16 +63,16 @@ class _StatItem extends StatelessWidget {
           _formatCount(value),
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w900,
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 1),
+        const SizedBox(height: 4),
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
+          style: TextStyle(
+            color: Colors.white.withOpacity(0.7),
+            fontSize: 12,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -89,7 +89,7 @@ class _StatItem extends StatelessWidget {
 class _StatDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 28, color: Colors.white30);
+    return Container(width: 1, height: 60, color: Colors.white.withOpacity(0.15));
   }
 }
 
@@ -144,7 +144,17 @@ class HomeListContent extends ConsumerWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader("Get Started", showSeeAll: false),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
+                  child: Text(
+                    "Get Started",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF1A1C1E),
+                    ),
+                  ),
+                ),
                 const GetStartedCards(),
                 const SizedBox(height: 8),
                 // Dismiss button
@@ -175,56 +185,68 @@ class HomeListContent extends ConsumerWidget {
         ),
 
         // ── SECTION 1: Blood ─────────────────────────
-        _buildSectionLabel('🩸 Urgent Blood Requests'),
-        _buildHeader(
-          "Nearby",
-          onSeeAll: () =>
-              _navigateToViewAll(context, "All Blood Requests", "blood"),
+        _buildSectionHeader(
+          "Urgent Blood Requests",
+          icon: Icons.water_drop_outlined,
+          iconBgColor: const Color(0xFFFDECEA),
+          iconColor: const Color(0xFFE57373),
+          onSeeAll: () => _navigateToViewAll(context, "All Blood Requests", "blood"),
         ),
         _buildBloodRequestsSection(context, ref, coords, currentUserId),
 
         // ── SECTION 2: Donations ──────────────────────
-        _buildSectionLabel('🎁 Donations'),
-        _buildHeader(
+        _buildSectionHeader(
           "Food",
-          onSeeAll: () =>
-              _navigateToViewAll(context, "All Food Donations", "food"),
+          icon: Icons.restaurant,
+          iconBgColor: const Color(0xFFFFF3E0),
+          iconColor: const Color(0xFFFF9800),
+          onSeeAll: () => _navigateToViewAll(context, "All Food", "food"),
         ),
         _buildFoodDonationsSection(ref, coords, currentUserId),
 
-        _buildHeader(
+        _buildSectionHeader(
           "Appliances",
+          icon: Icons.tv,
+          iconBgColor: const Color(0xFFE3F2FD),
+          iconColor: const Color(0xFF2196F3),
           onSeeAll: () => _navigateToViewAll(context, "Appliances", "appliances"),
         ),
         _buildStreamSection(ref.watch(refreshableAppliancesProvider(coords)), currentUserId),
 
-        _buildHeader(
+        _buildSectionHeader(
           "Stationery",
+          icon: Icons.book,
+          iconBgColor: const Color(0xFFF3E5F5),
+          iconColor: const Color(0xFF9C27B0),
           onSeeAll: () => _navigateToViewAll(context, "Stationery", "stationery"),
         ),
         _buildStreamSection(ref.watch(refreshableStationeryProvider(coords)), currentUserId),
 
-        _buildHeader(
+        _buildSectionHeader(
           "Clothes",
+          icon: Icons.checkroom,
+          iconBgColor: const Color(0xFFE0F2F1),
+          iconColor: const Color(0xFF009688),
           onSeeAll: () => _navigateToViewAll(context, "Clothes", "clothes"),
         ),
         _buildStreamSection(ref.watch(refreshableClothesProvider(coords)), currentUserId),
 
-        _buildHeader(
+        _buildSectionHeader(
           "Toys & Games",
+          icon: Icons.toys,
+          iconBgColor: const Color(0xFFFCE4EC),
+          iconColor: const Color(0xFFE91E63),
           onSeeAll: () => _navigateToViewAll(context, "Toys & Games", "toys_games"),
         ),
         _buildStreamSection(ref.watch(refreshableToysProvider(coords)), currentUserId),
 
         // ── SECTION 3: Requests ───────────────────────
-        _buildSectionLabel('📢 Requests'),
-        _buildHeader(
-          "Nearby",
-          onSeeAll: () => _navigateToViewAll(
-            context,
-            "All Item Requests",
-            "requests",
-          ),
+        _buildSectionHeader(
+          "Requests Nearby",
+          icon: Icons.inventory_2_outlined,
+          iconBgColor: const Color(0xFFE8F5E9),
+          iconColor: const Color(0xFF4CAF50),
+          onSeeAll: () => _navigateToViewAll(context, "All Item Requests", "requests"),
         ),
         _buildItemRequestsSection(ref, coords, currentUserId),
 
@@ -874,55 +896,64 @@ class HomeListContent extends ConsumerWidget {
     return null;
   }
 
-  /// Bold section label that groups related content (Blood / Donations / Requests)
-  Widget _buildSectionLabel(String label) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-      child: Row(
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF374151),
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: Divider(color: Colors.grey.shade200, thickness: 1)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(
+  Widget _buildSectionHeader(
     String title, {
-    bool showSeeAll = true,
+    required IconData icon,
+    required Color iconBgColor,
+    required Color iconColor,
     VoidCallback? onSeeAll,
   }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFF1A1C1E),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconBgColor,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
             ),
           ),
-          if (showSeeAll)
+          if (onSeeAll != null)
             InkWell(
               onTap: onSeeAll,
-              child: const Text(
-                "See all",
-                style: TextStyle(
-                  color: Colors.green,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F5E9),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    Text(
+                      "See all",
+                      style: TextStyle(
+                        color: Color(0xFF2E7D32),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right,
+                      color: Color(0xFF2E7D32),
+                      size: 16,
+                    ),
+                  ],
                 ),
               ),
             ),

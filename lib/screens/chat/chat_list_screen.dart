@@ -15,16 +15,12 @@ class ChatListScreen extends ConsumerStatefulWidget {
 class _ChatListScreenState extends ConsumerState<ChatListScreen> {
   String _selectedFilter = 'All';
   final List<String> _filters = ['All', 'Donating', 'Receiving'];
+  final TextEditingController _searchController = TextEditingController();
 
-  String _getApiFilter(String uiFilter) {
-    switch (uiFilter) {
-      case 'Donating':
-        return 'donating';
-      case 'Receiving':
-        return 'receiving';
-      default:
-        return 'all';
-    }
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -37,19 +33,34 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
-        title: const Text(
-          'Messages',
-          style: TextStyle(
-            color: Colors.black,
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Messages',
+              style: TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w900,
+                fontSize: 26,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '3 unread conversations',
+              style: TextStyle(
+                color: Colors.grey.shade600,
+                fontWeight: FontWeight.w500,
+                fontSize: 13,
+              ),
+            ),
+          ],
         ),
-        centerTitle: true,
       ),
       body: Column(
         children: [
-          _buildFilterChips(),
+          _buildSearchBar(),
+          _buildFilterChips(chatListAsync.value),
+          _buildRecentHeader(),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () =>
@@ -71,26 +82,54 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                       ElevatedButton(
                         onPressed: () => ref
                             .read(chatListProvider.notifier)
-                            .loadChats(filter: _getApiFilter(_selectedFilter)),
+                            .loadChats(filter: 'all'),
                         child: const Text('Retry'),
                       ),
                     ],
                   ),
                 ),
                 data: (chats) {
-                  return chats.isEmpty
+                  // Filter by Selected Tab
+                  var filteredChats = chats.where((c) {
+                    final isDonating = c['isDonating'] ?? true;
+                    if (_selectedFilter == 'Donating' && !isDonating) return false;
+                    if (_selectedFilter == 'Receiving' && isDonating) return false;
+                    return true;
+                  }).toList();
+
+                  // Filter by Search Query
+                  final query = _searchController.text.toLowerCase();
+                  if (query.isNotEmpty) {
+                    filteredChats = filteredChats.where((c) {
+                      final otherUser = c['otherUser'];
+                      String otherUserName = "User";
+                      if (otherUser is Map<String, dynamic>) {
+                        otherUserName = otherUser['name']?.toString() ?? "User";
+                      } else if (otherUser is String) {
+                        otherUserName = otherUser;
+                      }
+                      
+                      final title = c['itemTitle']?.toString() ?? c['donationTitle']?.toString() ?? c['title']?.toString() ?? "";
+                      final lastMessage = c['lastMessage']?.toString() ?? "";
+
+                      return otherUserName.toLowerCase().contains(query) ||
+                             title.toLowerCase().contains(query) ||
+                             lastMessage.toLowerCase().contains(query);
+                    }).toList();
+                  }
+
+                  return filteredChats.isEmpty
                       ? _buildEmptyState()
                       : ListView.separated(
-                          padding: const EdgeInsets.only(top: 8, bottom: 20),
+                          padding: const EdgeInsets.only(top: 0, bottom: 20),
                           physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: chats.length,
+                          itemCount: filteredChats.length,
                           separatorBuilder: (context, index) => const Divider(
                             height: 1,
-                            indent: 84,
-                            endIndent: 16,
+                            color: Color(0xFFF0F0F0),
                           ),
                           itemBuilder: (context, index) =>
-                              _buildChatTile(context, ref, chats[index]),
+                              _buildChatTile(context, ref, filteredChats[index]),
                         );
                 },
               ),
@@ -101,43 +140,118 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     );
   }
 
-  Widget _buildFilterChips() {
+  Widget _buildSearchBar() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (val) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Search conversations...',
+          hintStyle: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w500, fontSize: 15),
+          prefixIcon: Icon(Icons.search, color: Colors.grey.shade500),
+          filled: true,
+          fillColor: const Color(0xFFF9F9F9),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: Color(0xFF235340)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentHeader() {
+    return Container(
+      color: const Color(0xFFF6F8F6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          const Text(
+            'RECENT',
+            style: TextStyle(
+              color: Color(0xFF9E9E9E),
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterChips(List<Map<String, dynamic>>? chats) {
+    int allCount = chats?.length ?? 0;
+    int donatingCount = chats?.where((c) => (c['isDonating'] ?? true) == true).length ?? 0;
+    int receivingCount = chats?.where((c) => (c['isDonating'] ?? true) == false).length ?? 0;
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
       child: Row(
         children: _filters.map((filter) {
           final isSelected = _selectedFilter == filter;
+          String count = filter == 'All' ? allCount.toString() : filter == 'Donating' ? donatingCount.toString() : receivingCount.toString();
           return Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 10),
             child: GestureDetector(
               onTap: () {
                 setState(() => _selectedFilter = filter);
-                ref
-                    .read(chatListProvider.notifier)
-                    .loadChats(filter: _getApiFilter(filter));
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 10,
+                  horizontal: 14,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFF67AC5D) : Colors.white,
-                  borderRadius: BorderRadius.circular(25),
+                  color: isSelected ? const Color(0xFF235340) : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: isSelected
                         ? Colors.transparent
                         : Colors.grey.shade300,
                   ),
                 ),
-                child: Text(
-                  filter,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : Colors.grey.shade700,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    fontSize: 15,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      filter,
+                      style: TextStyle(
+                        color: isSelected ? Colors.white : Colors.grey.shade700,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isSelected ? Colors.white.withOpacity(0.2) : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        count,
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : Colors.grey.shade600,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -237,12 +351,13 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
           );
         }
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Container(
+        color: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _buildAvatar(otherUserAvatar, isDonating),
+            _buildAvatar(otherUserName, imageUrl, unreadCount > 0),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -250,69 +365,70 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: RichText(
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          text: TextSpan(
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Colors.black,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: otherUserName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (isVerified)
-                                const WidgetSpan(
-                                  child: Padding(
-                                    padding: EdgeInsets.only(left: 4),
-                                    child: Icon(
-                                      Icons.verified,
-                                      color: Colors.blue,
-                                      size: 16,
-                                    ),
-                                  ),
-                                ),
-                              const TextSpan(
-                                text: "  •  ",
-                                style: TextStyle(
-                                  color: Colors.grey,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              TextSpan(
-                                text: title,
-                                style: TextStyle(
-                                  color: Colors.grey.shade800,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
+                      Text(
+                        otherUserName,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.black,
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: isDonating ? const Color(0xFFE8F5E9) : const Color(0xFFE1F5FE),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(isDonating ? Icons.call_made : Icons.call_received, size: 10, color: isDonating ? const Color(0xFF2E7D32) : const Color(0xFF0277BD)),
+                            const SizedBox(width: 4),
+                            Text(
+                              isDonating ? 'DONATING' : 'RECEIVING',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: isDonating ? const Color(0xFF2E7D32) : const Color(0xFF0277BD),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
                       if (lastMessageTime != null)
                         Text(
                           _formatTime(lastMessageTime),
                           style: TextStyle(
                             color: unreadCount > 0
-                                ? const Color(0xFF67AC5D)
+                                ? const Color(0xFF2E7D32)
                                 : Colors.grey.shade500,
                             fontSize: 12,
                             fontWeight: unreadCount > 0
-                                ? FontWeight.bold
-                                : FontWeight.normal,
+                                ? FontWeight.w900
+                                : FontWeight.w600,
                           ),
                         ),
                     ],
                   ),
+                  const SizedBox(height: 2),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
+                      if (unreadCount == 0) ...[
+                        const Icon(Icons.done_all, size: 16, color: Color(0xFF2E7D32)),
+                        const SizedBox(width: 4),
+                      ],
                       Expanded(
                         child: Text(
                           lastMessage.isNotEmpty
@@ -321,11 +437,11 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                           style: TextStyle(
                             color: unreadCount > 0
                                 ? Colors.black
-                                : Colors.grey.shade600,
+                                : Colors.black87,
                             fontSize: 14,
                             fontWeight: unreadCount > 0
-                                ? FontWeight.w500
-                                : FontWeight.normal,
+                                ? FontWeight.w900
+                                : FontWeight.w600,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -334,32 +450,21 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                       if (unreadCount > 0)
                         Container(
                           margin: const EdgeInsets.only(left: 8),
-                          width: 8,
-                          height: 8,
+                          padding: const EdgeInsets.all(6),
                           decoration: const BoxDecoration(
-                            color: Color(0xFF67AC5D),
+                            color: Color(0xFF235340),
                             shape: BoxShape.circle,
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      _buildStatusChip(status),
-                      if (rating != null) ...[
-                        const SizedBox(width: 12),
-                        const Icon(Icons.star, color: Colors.amber, size: 14),
-                        const SizedBox(width: 4),
-                        Text(
-                          rating.toString(),
-                          style: TextStyle(
-                            color: Colors.grey.shade600,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                          alignment: Alignment.center,
+                          child: Text(
+                            unreadCount.toString(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ],
@@ -371,85 +476,81 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     );
   }
 
-  Widget _buildAvatar(String? imageUrl, bool isDonating) {
-    return Stack(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.grey[100],
-            image: imageUrl != null && imageUrl.isNotEmpty
-                ? DecorationImage(
-                    image: NetworkImage(imageUrl),
-                    fit: BoxFit.cover,
-                  )
-                : null,
-          ),
-          child: imageUrl == null || imageUrl.isEmpty
-              ? const Icon(Icons.person, color: Colors.grey, size: 28)
-              : null,
-        ),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: isDonating
-                  ? const Color(0xFF4A80F0)
-                  : const Color(0xFF9C27B0),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: Icon(
-              isDonating ? Icons.handshake : Icons.inventory_2,
-              size: 10,
-              color: Colors.white,
-            ),
-          ),
-        ),
-      ],
-    );
+  Color _getAvatarColor(String name) {
+    final colors = [
+      const Color(0xFF4C6FFF), // Blue
+      const Color(0xFF235340), // Dark green
+      const Color(0xFFE53935), // Red
+      const Color(0xFFF57C00), // Orange
+    ];
+    int hash = name.codeUnits.fold(0, (prev, curr) => prev + curr);
+    return colors[hash % colors.length];
   }
 
-  Widget _buildStatusChip(String status) {
-    Color bgColor;
-    Color textColor;
+  Widget _buildAvatar(String name, String? imageUrl, bool hasUnread) {
+    final String initial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
+    final Color bgColor = _getAvatarColor(name);
 
-    switch (status.toLowerCase()) {
-      case 'scheduled':
-        bgColor = const Color(0xFFFFF8E1);
-        textColor = const Color(0xFFB88E2F);
-        break;
-      case 'active':
-        bgColor = const Color(0xFFE8F5E9);
-        textColor = const Color(0xFF2E7D32);
-        break;
-      case 'completed':
-        bgColor = const Color(0xFFF5F5F5);
-        textColor = Colors.grey.shade600;
-        break;
-      default:
-        bgColor = const Color(0xFFF5F5F5);
-        textColor = Colors.grey.shade600;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        status,
-        style: TextStyle(
-          color: textColor,
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: bgColor,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            initial,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ),
-      ),
+        if (hasUnread)
+          Positioned(
+            top: 2,
+            right: 0,
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: const Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+            ),
+          ),
+        if (imageUrl != null && imageUrl.isNotEmpty)
+          Positioned(
+            bottom: -4,
+            right: -6,
+            child: Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: ClipOval(
+                child: Image.network(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF22C55E))));
+                  },
+                  errorBuilder: (_, __, ___) => Container(color: Colors.grey.shade300),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 

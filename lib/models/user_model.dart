@@ -19,6 +19,11 @@ class UserModel {
   String? area;
   double? latitude;
   double? longitude;
+  // Structured manual-entry fields (only populated when location was set
+  // via the "Enter Manually" tab of the LocationPicker).
+  String? houseNo;
+  String? street;
+  String? landmark;
 
   // Trust & Gamification
   final int karmaPoints;
@@ -59,6 +64,9 @@ class UserModel {
     this.area,
     this.latitude,
     this.longitude,
+    this.houseNo,
+    this.street,
+    this.landmark,
 
     this.karmaPoints = 0,
     this.badges = const [],
@@ -109,6 +117,9 @@ class UserModel {
       area: data['area'],
       latitude: lat,
       longitude: lng,
+      houseNo: data['houseNo'],
+      street: data['street'],
+      landmark: data['landmark'],
 
       karmaPoints: data['karma_points'] ?? 0,
       badges: List<String>.from(data['badges'] ?? []),
@@ -150,8 +161,11 @@ class UserModel {
       'bio': bio,
       'address': address,
       'area': area,
-      'location': (latitude != null && longitude != null) 
-          ? GeoPoint(latitude!, longitude!) 
+      'houseNo': houseNo,
+      'street': street,
+      'landmark': landmark,
+      'location': (latitude != null && longitude != null)
+          ? GeoPoint(latitude!, longitude!)
           : null,
 
       'karma_points': karmaPoints,

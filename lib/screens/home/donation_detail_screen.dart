@@ -12,6 +12,7 @@ import '../../routes/app_router.dart';
 import '../chat/chat_screen.dart';
 import '../profile/pickup_code_screen.dart';
 import '../profile/complete_pickup_screen.dart';
+import 'package:share_plus/share_plus.dart';
 
 class DonationDetailScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> donation;
@@ -29,30 +30,57 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
 
   StreamSubscription<DocumentSnapshot>? _subscription;
   Map<String, dynamic>? _liveDonation;
+  Map<String, dynamic>? _donorProfile;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
     _listenToLiveDonation();
+    _fetchDonorProfile();
+  }
+
+  Future<void> _fetchDonorProfile() async {
+    final donorId = widget.donation['donorId']?.toString() ?? widget.donation['userId']?.toString();
+    if (donorId != null && donorId.isNotEmpty) {
+      try {
+        final doc = await FirebaseFirestore.instance.collection('users').doc(donorId).get();
+        if (doc.exists && mounted) {
+          setState(() {
+            _donorProfile = doc.data();
+          });
+        }
+      } catch (e) {
+        debugPrint('Error fetching donor profile: $e');
+      }
+    }
   }
 
   void _listenToLiveDonation() {
-    final docId = widget.donation['id']?.toString() ?? widget.donation['donationId']?.toString();
+    final docId =
+        widget.donation['id']?.toString() ??
+        widget.donation['donationId']?.toString();
     if (docId != null && docId.isNotEmpty) {
       _subscription = FirebaseFirestore.instance
           .collection('donations')
           .doc(docId)
           .snapshots()
-          .listen((snapshot) {
-        if (snapshot.exists && mounted) {
-          setState(() {
-            _liveDonation = snapshot.data();
-          });
-        }
-      }, onError: (err) {
-        debugPrint("Error listening to donation: $err");
-      });
+          .listen(
+            (snapshot) {
+              if (snapshot.exists && mounted) {
+                setState(() {
+                  // snapshot.data() never includes the document id itself,
+                  // so stamp it back on — otherwise every read of `d['id']`
+                  // (e.g. CompletePickupScreen) goes null once this live
+                  // update lands.
+                  _liveDonation = {...snapshot.data()!, 'id': docId};
+                });
+              }
+            },
+            onError: (err) {
+              debugPrint("Error listening to donation: $err");
+            },
+          );
     }
   }
 
@@ -63,7 +91,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
     super.dispose();
   }
 
-  String? get _id => widget.donation['id']?.toString() ?? widget.donation['donationId']?.toString();
+  String? get _id =>
+      widget.donation['id']?.toString() ??
+      widget.donation['donationId']?.toString();
   Map<String, dynamic> get d => _liveDonation ?? widget.donation;
 
   List<String> _imagesFrom(Map<String, dynamic> d) {
@@ -79,14 +109,26 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
     }
 
     if (list.isEmpty) {
-      final otherKeys = ['imageUrl', 'image_url', 'image', 'coverImageUrl', 'cover_image_url'];
+      final otherKeys = [
+        'imageUrl',
+        'image_url',
+        'image',
+        'coverImageUrl',
+        'cover_image_url',
+      ];
       for (final key in otherKeys) {
         final val = d[key];
-        if (val is String && val.isNotEmpty && !val.toLowerCase().endsWith('.pdf')) {
+        if (val is String &&
+            val.isNotEmpty &&
+            !val.toLowerCase().endsWith('.pdf')) {
           list.add(val);
           break;
         } else if (val is List && val.isNotEmpty) {
-          list.addAll(val.map((e) => e.toString()).where((e) => !e.toLowerCase().endsWith('.pdf')));
+          list.addAll(
+            val
+                .map((e) => e.toString())
+                .where((e) => !e.toLowerCase().endsWith('.pdf')),
+          );
           break;
         }
       }
@@ -133,85 +175,100 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
         : (d['donorImage'] ?? d['userImage'] ?? d['profilePicture'] ?? "");
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB),
+      backgroundColor: const Color(0xFFEEF2EF),
       body: CustomScrollView(
         slivers: [
           _buildAppBar(context, images),
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _donorCard(
-                    donorName: donorName,
-                    donorKarma: d['donorKarma'] ?? 0,
-                    donorImage: donorImage,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  color: Colors.white,
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _donorCard(
+                        donorName: donorName,
+                        donorKarma: _donorProfile?['karma_points'] ?? d['donorKarma'] ?? 0,
+                        donorImage: donorImage,
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        d['title'] ?? 'No Title',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF111827),
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 24),
-                  if (d['status']?.toString().toLowerCase() == 'reserved' ||
-                      d['status']?.toString().toLowerCase() == 'pending_pickup' ||
-                      d['status']?.toString().toLowerCase() == 'payment_authorized') ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.orange.shade300),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.lock_outline, size: 16, color: Colors.orange.shade800),
-                          const SizedBox(width: 8),
-                          Text(
-                            "Reserved (Reservation Confirmed)",
-                            style: TextStyle(
-                              color: Colors.orange.shade800,
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                            ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (d['status']?.toString().toLowerCase() == 'reserved' ||
+                          d['status']?.toString().toLowerCase() ==
+                              'pending_pickup' ||
+                          d['status']?.toString().toLowerCase() ==
+                              'payment_authorized') ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Text(
-                    d['title'] ?? 'No Title',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF111827),
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.orange.shade300),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lock_outline,
+                                size: 16,
+                                color: Colors.orange.shade800,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                "Reserved (Reservation Confirmed)",
+                                style: TextStyle(
+                                  color: Colors.orange.shade800,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                   _detailsGrid(
                     category: d['category'] ?? 'Other',
                     condition: d['condition'] ?? 'Used',
                     quantity: d['quantity'] ?? 1,
                   ),
                   const SizedBox(height: 24),
-                  const Text(
-                    'Description',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   _descriptionBlock(d['description'] ?? ''),
                   // ── Food safety disclaimer ────────────────────
                   if (d['category'] == 'food') ...[
                     const SizedBox(height: 16),
-                    _buildFoodSafetyBanner(context, d, isPostedByMe, currentUserId),
+                    _buildFoodSafetyBanner(
+                      context,
+                      d,
+                      isPostedByMe,
+                      currentUserId,
+                    ),
                   ],
-                  if (d['category'] == 'blood' && d['proof_document'] != null) ...[
+                  if (d['category'] == 'blood' &&
+                      d['proof_document'] != null) ...[
                     const SizedBox(height: 24),
                     const Text(
                       'Verification Documents',
@@ -224,20 +281,13 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                     const SizedBox(height: 12),
                     _buildVerificationSection(d['proof_document']),
                   ],
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Location',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
                   const SizedBox(height: 12),
                   _hiddenLocationCard(),
                   const SizedBox(height: 100),
-                ],
-              ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -254,14 +304,38 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
       elevation: 0,
       leading: Padding(
         padding: const EdgeInsets.all(8.0),
-        child: CircleAvatar(
-          backgroundColor: Colors.white,
-          child: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.black),
-            onPressed: () => Navigator.pop(context),
+        child: InkWell(
+          onTap: () => Navigator.pop(context),
+          child: const CircleAvatar(
+            backgroundColor: Colors.white,
+            child: Icon(Icons.arrow_back, color: Colors.black),
           ),
         ),
       ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.all(8.0),
+          child: InkWell(
+            onTap: () {
+              final title = d['title'] ?? d['itemTitle'] ?? d['donationTitle'] ?? 'Donation Item';
+              final desc = d['description'] ?? '';
+              
+              String textToShare = '🎁 Look what\'s available for free on GiveLocally!\n\n'
+                  '✨ Item: $title\n';
+              if (desc.isNotEmpty) {
+                textToShare += '📝 Details: $desc\n';
+              }
+              textToShare += '\nClaim it quickly before someone else does! Open the GiveLocally app to get it now. 💚';
+              
+              Share.share(textToShare);
+            },
+            child: const CircleAvatar(
+              backgroundColor: Colors.white,
+              child: Icon(Icons.share_outlined, color: Colors.black, size: 20),
+            ),
+          ),
+        ),
+      ],
       flexibleSpace: FlexibleSpaceBar(
         background: Stack(
           children: [
@@ -304,11 +378,50 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
               },
             ),
             Positioned(
-              left: 20,
-              right: 20,
-              bottom: 20,
-              child: _thumbnailRow(images),
+              left: 16,
+              bottom: 96,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1B8A44),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  "FREE",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 10,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
             ),
+            Positioned(left: 16, bottom: 16, child: _thumbnailRow(images)),
+            if (images.length > 1)
+              Positioned(
+                right: 16,
+                bottom: 24,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(images.length, (index) {
+                    return Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: _activeImageIndex == index ? 16 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: _activeImageIndex == index
+                            ? Colors.white
+                            : Colors.white.withOpacity(0.5),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    );
+                  }),
+                ),
+              ),
           ],
         ),
       ),
@@ -316,22 +429,23 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
   }
 
   Widget _thumbnailRow(List<String> images) {
-    final realImages = images.where((url) =>
-      url.isNotEmpty &&
-      url.startsWith('http') &&
-      !url.contains('example.com')
-    ).toList();
+    final realImages = images
+        .where(
+          (url) =>
+              url.isNotEmpty &&
+              url.startsWith('http') &&
+              !url.contains('example.com'),
+        )
+        .toList();
 
-    if (realImages.isEmpty) return const SizedBox(height: 68);
-    return SizedBox(
-      height: 68,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: realImages.length.clamp(0, 8),
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, i) {
-          final active = i == _activeImageIndex;
-          return InkWell(
+    if (realImages.isEmpty) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(realImages.length.clamp(0, 4), (i) {
+        final active = i == _activeImageIndex;
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: InkWell(
             onTap: () {
               if (_activeImageIndex != i) {
                 _pageController.animateToPage(
@@ -341,18 +455,19 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                 );
               }
             },
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             child: Container(
-              width: 68,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: active ? const Color(0xFF22C55E) : Colors.transparent,
-                  width: 2,
+                  color: active ? const Color(0xFF22C55E) : Colors.white.withOpacity(0.7),
+                  width: active ? 3 : 1.5,
                 ),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(9),
                 child: CachedNetworkImage(
                   imageUrl: realImages[i],
                   fit: BoxFit.cover,
@@ -366,16 +481,18 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                     color: Colors.grey.shade200,
                     child: Icon(
                       d['category'] == 'blood' ? Icons.bloodtype : Icons.image,
-                      color: d['category'] == 'blood' ? Colors.red.shade300 : Colors.grey,
+                      color: d['category'] == 'blood'
+                          ? Colors.red.shade300
+                          : Colors.grey,
                       size: 20,
                     ),
                   ),
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      }),
     );
   }
 
@@ -402,14 +519,22 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57F17), size: 20),
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFF57F17),
+                size: 20,
+              ),
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
                   'Food Safety Reminder: Please inspect the food before consuming. '
                   'Check the listing date and ask the donor about preparation details. '
                   'If something looks or smells off, do not consume it.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF5D4037), height: 1.4),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF5D4037),
+                    height: 1.4,
+                  ),
                 ),
               ),
             ],
@@ -421,8 +546,13 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () => _showReportSpoiledDialog(context, d, currentUserId),
-              icon: const Icon(Icons.flag_outlined, size: 16, color: Colors.red),
+              onPressed: () =>
+                  _showReportSpoiledDialog(context, d, currentUserId),
+              icon: const Icon(
+                Icons.flag_outlined,
+                size: 16,
+                color: Colors.red,
+              ),
               label: const Text(
                 'Report spoiled food',
                 style: TextStyle(color: Colors.red, fontSize: 12),
@@ -451,7 +581,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
               Icon(Icons.report_problem_outlined, color: Colors.red),
@@ -500,18 +632,20 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                         await FirebaseFirestore.instance
                             .collection('food_reports')
                             .add({
-                          'donationId': donationId,
-                          'reporterId': reporterId,
-                          'reason': selectedReason,
-                          'donorId': d['donorId'] ?? d['userId'] ?? '',
-                          'itemTitle': d['title'] ?? '',
-                          'status': 'pending',
-                          'createdAt': FieldValue.serverTimestamp(),
-                        });
+                              'donationId': donationId,
+                              'reporterId': reporterId,
+                              'reason': selectedReason,
+                              'donorId': d['donorId'] ?? d['userId'] ?? '',
+                              'itemTitle': d['title'] ?? '',
+                              'status': 'pending',
+                              'createdAt': FieldValue.serverTimestamp(),
+                            });
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Report submitted. Thank you for keeping the community safe.'),
+                              content: Text(
+                                'Report submitted. Thank you for keeping the community safe.',
+                              ),
                               backgroundColor: Colors.green,
                             ),
                           );
@@ -519,7 +653,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Failed to submit report: $e')),
+                            SnackBar(
+                              content: Text('Failed to submit report: $e'),
+                            ),
                           );
                         }
                       }
@@ -527,7 +663,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               child: const Text('Submit Report'),
             ),
@@ -587,11 +725,7 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icon,
-              size: 80,
-              color: Colors.white.withOpacity(0.9),
-            ),
+            Icon(icon, size: 80, color: Colors.white.withOpacity(0.9)),
             const SizedBox(height: 12),
             Text(
               label,
@@ -613,68 +747,149 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
     required dynamic donorKarma,
     String? donorImage,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withOpacity(0.06)),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: const Color(0xFFE5E7EB),
-            backgroundImage: donorImage != null && donorImage.isNotEmpty
-                ? NetworkImage(donorImage)
-                : null,
-            child: donorImage == null || donorImage.isEmpty
-                ? const Icon(Icons.person, color: Color(0xFF111827))
-                : null,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        donorName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+    final bool isYou =
+        ref.watch(userIdProvider) == (d['donorId'] ?? d['userId']);
+    final double rating =
+        (d['userRating'] ?? d['donorRating'] ?? d['averageRating'] ?? 0.0)
+            .toDouble();
+    final int reviews = d['reviewsCount'] ?? 0;
+
+    return Row(
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            CircleAvatar(
+              radius: 26,
+              backgroundColor: const Color(0xFF1B4332),
+              backgroundImage: donorImage != null && donorImage.isNotEmpty
+                  ? NetworkImage(donorImage)
+                  : null,
+              child: donorImage == null || donorImage.isEmpty
+                  ? const Icon(Icons.person, color: Colors.white, size: 28)
+                  : null,
+            ),
+            Positioned(
+              right: -4,
+              bottom: -4,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.verified,
+                  color: Color(0xFF22C55E),
+                  size: 16,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    donorName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                  if (isYou) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        "YOU",
+                        style: TextStyle(
+                          color: Color(0xFF2E7D32),
+                          fontSize: 10,
                           fontWeight: FontWeight.w900,
-                          color: Color(0xFF111827),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$donorKarma Karma',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF6B7280),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                   ],
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  '4.8 (24 reviews)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF6B7280),
-                    fontWeight: FontWeight.w600,
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Row(
+                    children: List.generate(5, (index) {
+                      return Icon(
+                        index < rating.floor() ? Icons.star : Icons.star_border,
+                        color: const Color(0xFFF59E0B),
+                        size: 14,
+                      );
+                    }),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${rating.toStringAsFixed(1)} ($reviews reviews)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF6B7280),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3F4F6),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.auto_awesome,
+                    color: Color(0xFFF59E0B),
+                    size: 16,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    donorKarma.toString(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 18,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                ],
+              ),
+              const Text(
+                'KARMA',
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF9CA3AF),
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -687,51 +902,46 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
       required String label,
       required String value,
       required IconData icon,
+      required Color iconColor,
+      required Color bgColor,
     }) {
       return Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.black.withOpacity(0.06)),
+          borderRadius: BorderRadius.circular(20),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 28,
-              height: 28,
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F5E9),
+                color: bgColor,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 16, color: const Color(0xFF2E7D32)),
+              child: Icon(icon, size: 20, color: iconColor),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF6B7280),
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 12),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                color: Color(0xFF9CA3AF),
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.8,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 15,
+                color: Color(0xFF111827),
               ),
             ),
           ],
@@ -740,40 +950,50 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
     }
 
     final qty = quantity is num ? quantity.toString() : quantity.toString();
+    final timeStr = d['preferred_pickup_time'] ?? d['time'] ?? 'Flexible';
 
     return GridView.count(
       crossAxisCount: 2,
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
-      childAspectRatio: 1.9,
+      crossAxisSpacing: 16,
+      mainAxisSpacing: 16,
+      childAspectRatio: 1.4,
       shrinkWrap: true,
+      padding: EdgeInsets.zero,
       physics: const NeverScrollableScrollPhysics(),
       children: [
         tile(
           label: 'CATEGORY',
           value: _pretty(category),
-          icon: category == 'blood' ? Icons.bloodtype_outlined : Icons.category_outlined,
+          icon: Icons.bolt,
+          iconColor: const Color(0xFF2E7D32),
+          bgColor: const Color(0xFFE8F5E9),
         ),
         tile(
           label: category == 'blood' ? 'BLOOD TYPE' : 'CONDITION',
-          value: category == 'blood' 
-            ? (d['blood_type'] ?? d['blood_group'] ?? 'N/A')
-            : _pretty(condition),
-          icon: category == 'blood' ? Icons.opacity : Icons.verified_outlined,
+          value: category == 'blood'
+              ? (d['blood_type'] ?? d['blood_group'] ?? 'N/A')
+              : _pretty(condition),
+          icon: Icons.check_circle_outline,
+          iconColor: const Color(0xFF2563EB),
+          bgColor: const Color(0xFFEFF6FF),
         ),
         tile(
           label: category == 'blood' ? 'UNITS NEEDED' : 'QUANTITY',
           value: category == 'blood'
-            ? '${d['units_needed'] ?? 1} Unit'
-            : '$qty Unit',
-          icon: category == 'blood' ? Icons.vaccines : Icons.inventory_2_outlined,
+              ? '${d['units_needed'] ?? 1} Unit'
+              : '$qty Unit',
+          icon: Icons.inventory_2_outlined,
+          iconColor: const Color(0xFF9333EA),
+          bgColor: const Color(0xFFF3E8FF),
         ),
         tile(
-          label: 'HOSPITAL', 
-          value: category == 'blood' 
-            ? (d['hospital_name'] ?? 'Local Hospital')
-            : 'Today, 6-9 PM', 
-          icon: category == 'blood' ? Icons.local_hospital : Icons.access_time
+          label: category == 'blood' ? 'HOSPITAL' : 'PICKUP TIME',
+          value: category == 'blood'
+              ? (d['hospital_name'] ?? 'Local Hospital')
+              : timeStr,
+          icon: Icons.access_time,
+          iconColor: const Color(0xFFD97706),
+          bgColor: const Color(0xFFFEF3C7),
         ),
       ],
     );
@@ -859,38 +1079,92 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withOpacity(0.06)),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            text,
-            maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF374151),
-              height: 1.45,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 10),
-          InkWell(
-            onTap: () =>
-                setState(() => _expandedDescription = !_expandedDescription),
-            child: Text(
-              _expandedDescription ? 'Read less' : 'Read more',
-              style: const TextStyle(
-                color: Color(0xFF22C55E),
-                fontWeight: FontWeight.w900,
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F5E9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.inventory_2_outlined,
+                  color: Color(0xFF2E7D32),
+                  size: 16,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              const Text(
+                'DESCRIPTION',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 14,
+                  letterSpacing: 0.5,
+                  color: Color(0xFF111827),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, constraints) {
+            final span = TextSpan(
+              text: text,
+              style: const TextStyle(
+                color: Color(0xFF374151),
+                height: 1.5,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            );
+            final tp = TextPainter(
+              text: span,
+              maxLines: 2,
+              textDirection: TextDirection.ltr,
+            );
+            tp.layout(maxWidth: constraints.maxWidth);
+
+            final isOverflowing = tp.didExceedMaxLines;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  maxLines: _expandedDescription ? null : 2,
+                  overflow: _expandedDescription ? TextOverflow.visible : TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF374151),
+                    height: 1.5,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (isOverflowing) ...[
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: () => setState(() => _expandedDescription = !_expandedDescription),
+                    child: Text(
+                      _expandedDescription ? 'Read less' : 'Read more',
+                      style: const TextStyle(
+                        color: Color(0xFF2E7D32),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -898,65 +1172,255 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
 
   Widget _hiddenLocationCard() {
     final isBlood = d['category']?.toString().toLowerCase() == 'blood';
+    final city = d['location'] is Map && d['location']['city'] != null 
+        ? d['location']['city'] 
+        : (d['city'] ?? d['address']?.toString().split(',').first ?? 'Unknown');
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            height: 170,
-            width: double.infinity,
-            color: Colors.black.withOpacity(0.06),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Opacity(
-                    opacity: 0.18,
-                    child: Image.network(
-                      'https://via.placeholder.com/800x400',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox(),
+        // Card 1: Location Hidden + Approximate Location
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.location_on_outlined,
+                        color: Color(0xFF2E7D32),
+                        size: 16,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      'LOCATION',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF111827),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
                 ),
-                Center(
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
                   child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.black.withOpacity(0.06)),
+                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                    width: double.infinity,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF869A8E), Color(0xFF718778)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
                     ),
-                    child: Icon(
-                      isBlood ? Icons.chat_bubble_outline : Icons.lock_outline,
-                      color: const Color(0xFF6B7280),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.3),
+                            ),
+                          ),
+                          child: Icon(
+                            isBlood
+                                ? Icons.chat_bubble_outline
+                                : Icons.lock_outline,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          isBlood ? 'Coordinate via Chat' : 'Location Hidden',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          isBlood
+                              ? 'Connect to share exact location'
+                              : 'Exact address revealed after claiming the item',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.9),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 18,
+              ),
+              Divider(height: 1, color: Colors.grey.shade100),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.green.shade100.withOpacity(0.5)),
+                      ),
+                      child: const Icon(
+                        Icons.near_me_outlined,
+                        color: Color(0xFF2E7D32),
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'APPROXIMATE LOCATION',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF9CA3AF),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$city (approximate)',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        
+        // Card 2: Platform Fee
+        if (!isBlood)
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFD1FAE5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isBlood ? 'Coordinate via Chat' : 'Location Hidden',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF111827),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1B4332),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.currency_rupee,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Platform Fee',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1B4332),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              '₹9',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'A small fee to support GiveLocally and ensure genuine requests only.',
+                        style: TextStyle(
+                          color: Color(0xFF166534),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isBlood
-                            ? 'Exact ward and hospital location can\nbe coordinated with the requester'
-                            : 'Exact address revealed after\n Platform fee payment',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF6B7280),
-                          fontWeight: FontWeight.w600,
+                    ],
+                  ),
+                ),
+                const Divider(color: Color(0xFFD1FAE5), height: 1),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.info_outline,
+                        color: Color(0xFF166534),
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Exact address unlocked immediately after payment',
+                          style: TextStyle(
+                            color: const Color(0xFF166534).withOpacity(0.8),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -965,25 +1429,40 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: const [
-            Icon(Icons.place_outlined, size: 16, color: Color(0xFF6B7280)),
-            SizedBox(width: 6),
-            Expanded(
-               child: Text(
-                'Approximate Location',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF6B7280),
-                  fontWeight: FontWeight.w600,
+        
+        if (!isBlood) const SizedBox(height: 16),
+
+        // Card 3: Privacy
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFFEF3C7)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.shield_outlined,
+                color: Color(0xFFD97706),
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Your privacy is protected. Only an approximate zone is visible until both parties confirm.',
+                  style: TextStyle(
+                    color: Color(0xFF92400E),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -997,10 +1476,13 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
   ) {
     final images = _imagesFrom(d);
     final isRequest = d['isRequest'] == true;
-    final String? claimedBy = d['claimed_by'] ?? d['receiverId'] ?? d['claimedBy'];
-    final bool isReservedByMe = currentUserId != null && claimedBy == currentUserId;
+    final String? claimedBy =
+        d['claimed_by'] ?? d['receiverId'] ?? d['claimedBy'];
+    final bool isReservedByMe =
+        currentUserId != null && claimedBy == currentUserId;
     final String? statusRaw = d['status']?.toString().toLowerCase();
-    final bool isReserved = statusRaw == 'reserved' ||
+    final bool isReserved =
+        statusRaw == 'reserved' ||
         statusRaw == 'pending_pickup' ||
         statusRaw == 'payment_authorized';
 
@@ -1043,7 +1525,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                               builder: (context) => ChatScreen(
                                 donationId: id,
                                 itemName: (d['title'] ?? 'Item').toString(),
-                                itemImage: images.isNotEmpty ? images.first : null,
+                                itemImage: images.isNotEmpty
+                                    ? images.first
+                                    : null,
                                 requesterId: currentUserId,
                               ),
                             ),
@@ -1086,25 +1570,26 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                           height: 56,
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF22C55E),
-                              foregroundColor: Colors.black,
+                              backgroundColor: const Color(0xFF1E4B33),
+                              foregroundColor: Colors.white,
                               elevation: 0,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(28),
+                                borderRadius: BorderRadius.circular(20),
                               ),
                             ),
                             onPressed: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (context) => CompletePickupScreen(donation: d),
+                                  builder: (context) =>
+                                      CompletePickupScreen(donation: d),
                                 ),
                               );
                             },
                             child: const Text(
                               'Verify Pickup Code',
                               style: TextStyle(
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.bold,
                                 fontSize: 16,
                               ),
                             ),
@@ -1149,7 +1634,9 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                                 builder: (context) => ChatScreen(
                                   donationId: id,
                                   itemName: (d['title'] ?? 'Item').toString(),
-                                  itemImage: images.isNotEmpty ? images.first : null,
+                                  itemImage: images.isNotEmpty
+                                      ? images.first
+                                      : null,
                                   requesterId: currentUserId,
                                 ),
                               ),
@@ -1168,41 +1655,56 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                     ),
                   )
                 else ...[
-                  SizedBox(
-                    width: 56,
+                  Container(
+                    width: 64,
                     height: 56,
-                    child: InkWell(
-                      onTap: () {
-                        final id = _id;
-                        if (id != null) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => ChatScreen(
-                                donationId: id,
-                                itemName: (d['title'] ?? 'Item').toString(),
-                                itemImage: images.isNotEmpty ? images.first : null,
-                                requesterId: currentUserId,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFD1FAE5)),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          final id = _id;
+                          if (id != null) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => ChatScreen(
+                                  donationId: id,
+                                  itemName: (d['title'] ?? 'Item').toString(),
+                                  itemImage: images.isNotEmpty
+                                      ? images.first
+                                      : null,
+                                  requesterId: currentUserId,
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(20),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(
+                              Icons.chat_bubble_outline,
+                              color: Color(0xFF166534),
+                              size: 20,
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Chat',
+                              style: TextStyle(
+                                color: Color(0xFF166534),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                          );
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(Icons.chat_bubble_outline, color: Color(0xFF111827)),
-                          SizedBox(height: 2),
-                          Text(
-                            'Chat',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1210,67 +1712,82 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                   Expanded(
                     child: isReserved
                         ? (isReservedByMe
-                            ? SizedBox(
-                                height: 56,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF22C55E),
-                                    foregroundColor: Colors.black,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(28),
-                                    ),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => PickupCodeScreen(initialData: d),
+                              ? SizedBox(
+                                  height: 56,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF22C55E),
+                                      foregroundColor: Colors.black,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(28),
                                       ),
-                                    );
-                                  },
-                                  child: const Text(
-                                    'View Pickup Code',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 16,
                                     ),
-                                  ),
-                                ),
-                              )
-                            : Container(
-                                height: 56,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.grey.shade100,
-                                  borderRadius: BorderRadius.circular(28),
-                                  border: Border.all(color: Colors.grey.shade300),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: const [
-                                    Icon(Icons.lock_outline, color: Colors.grey),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Reserved Item',
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              PickupCodeScreen(initialData: d),
+                                        ),
+                                      );
+                                    },
+                                    child: const Text(
+                                      'View Pickup Code',
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.grey,
+                                        fontWeight: FontWeight.w900,
                                         fontSize: 16,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ))
-                        : SizedBox(
+                                  ),
+                                )
+                              : Container(
+                                  height: 56,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade100,
+                                    borderRadius: BorderRadius.circular(28),
+                                    border: Border.all(
+                                      color: Colors.grey.shade300,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: const [
+                                      Icon(
+                                        Icons.lock_outline,
+                                        color: Colors.grey,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        'Reserved Item',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.grey,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ))
+                        : Container(
                             height: 56,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF337651), Color(0xFF1D4A32)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF22C55E),
-                                foregroundColor: Colors.black,
+                                backgroundColor: Colors.transparent,
+                                shadowColor: Colors.transparent,
+                                foregroundColor: Colors.white,
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(28),
+                                  borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
                               onPressed: () {
@@ -1278,7 +1795,8 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                                   AppRouter.reserveItem,
                                   extra: {
                                     ...d,
-                                    'id': _id ?? d['id'] ?? d['donationId'] ?? '',
+                                    'id':
+                                        _id ?? d['id'] ?? d['donationId'] ?? '',
                                   },
                                 );
                               },
@@ -1287,18 +1805,25 @@ class _DonationDetailScreenState extends ConsumerState<DonationDetailScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    d['category'] == 'blood' ? 'Opt In to Donate →' : 'Claim Item →',
+                                    d['category'] == 'blood'
+                                        ? 'Opt In to Donate →'
+                                        : 'Claim Item →',
                                     style: const TextStyle(
+                                      color: Colors.white,
                                       fontWeight: FontWeight.w900,
-                                      fontSize: 16,
+                                      fontSize: 18,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    d['category'] == 'blood' ? 'PAY ₹9 PROMISE FEE' : 'PAY ₹9 PLATFORM FEE',
-                                    style: const TextStyle(
+                                    d['category'] == 'blood'
+                                        ? '₹ 9 PROMISE FEE'
+                                        : '₹ 9 PLATFORM FEE',
+                                    style: TextStyle(
+                                      color: Colors.white.withOpacity(0.8),
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.5,
                                     ),
                                   ),
                                 ],

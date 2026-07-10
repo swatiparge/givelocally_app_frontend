@@ -17,6 +17,14 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint('FCM: Notification: ${message.notification?.title}');
   debugPrint('FCM: Data: ${message.data}');
 
+  // 🔥 Prevent duplication! If the message contains a 'notification' payload, 
+  // the Android/iOS OS will automatically display it in the system tray. 
+  // We should ONLY manually trigger flutter_local_notifications if it's a data-only push.
+  if (message.notification != null) {
+    debugPrint('FCM: Background message has notification payload. OS will display it automatically.');
+    return;
+  }
+
   try {
     final FlutterLocalNotificationsPlugin localNotifications =
         FlutterLocalNotificationsPlugin();
@@ -28,6 +36,8 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       importance: Importance.max,
       priority: Priority.max,
       icon: '@mipmap/ic_launcher',
+      largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+      color: const Color(0xFF2D8C50),
       playSound: true,
       enableVibration: true,
       showWhen: true,
@@ -86,7 +96,24 @@ class FcmService {
   bool _isAvailable = true;
   bool get isAvailable => _isAvailable;
 
+  // Guards against the listener-registration block running more than once.
+  // initialize() used to be called from multiple places (main.dart at
+  // startup, and on every auth-state change in AuthService) and re-ran this
+  // whole block each time, stacking up duplicate onMessage/onMessageOpenedApp
+  // /onTokenRefresh subscriptions with nothing ever cancelling the old ones.
+  // Each incoming push then got handled once per stacked listener, which is
+  // why a single pickup/chat notification was being shown 3-4x. Now this
+  // runs exactly once per app process; subsequent calls just resync the
+  // token for whichever user is currently signed in.
+  bool _initialized = false;
+
   Future<void> initialize() async {
+    if (_initialized) {
+      debugPrint('FCM: Already initialized, skipping listener setup (re-syncing token only).');
+      await _syncTokenWithRetry();
+      return;
+    }
+    _initialized = true;
     debugPrint('FCM: Initializing...');
 
     try {
@@ -301,9 +328,29 @@ class FcmService {
 
   Future<void> _onTokenRefresh(String token) async {
     debugPrint('FCM: Token refreshed by system');
+    final oldToken = _currentToken;
     _currentToken = token;
     if (token.isNotEmpty) {
+      // Drop the stale token before adding the new one. Without this,
+      // `fcm_tokens` only ever grows (arrayUnion never removes anything),
+      // and if the backend sends a push to every token in that array,
+      // leftover dead tokens for this same install are a separate way to
+      // end up with multiple deliveries for one logical event.
+      await _removeStaleToken(oldToken, token);
       await _sendTokenToServer(token);
+    }
+  }
+
+  Future<void> _removeStaleToken(String? oldToken, String newToken) async {
+    if (oldToken == null || oldToken.isEmpty || oldToken == newToken) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+        'fcm_tokens': FieldValue.arrayRemove([oldToken]),
+      });
+    } catch (e) {
+      debugPrint('⚠️ FCM: Failed to remove stale token: $e');
     }
   }
 
@@ -334,12 +381,38 @@ class FcmService {
     }
   }
 
+  // Safety net against showing the same push twice, independent of the
+  // initialize()-idempotency fix above. The in-app list already dedups by
+  // message id (see NotificationNotifier.addNotification), but the system
+  // tray notification had no such guard — _showSystemNotification used a
+  // freshly-generated numeric id per call, so any duplicate delivery of the
+  // same RemoteMessage stacked up as separate tray notifications instead of
+  // being recognized as "already shown".
+  static final List<String> _recentlyShownMessageIds = [];
+  static const int _recentIdCacheSize = 20;
+
+  bool _isDuplicateMessage(RemoteMessage message) {
+    final id = message.messageId;
+    if (id == null || id.isEmpty) return false;
+    if (_recentlyShownMessageIds.contains(id)) return true;
+    _recentlyShownMessageIds.add(id);
+    if (_recentlyShownMessageIds.length > _recentIdCacheSize) {
+      _recentlyShownMessageIds.removeAt(0);
+    }
+    return false;
+  }
+
   void _handleForegroundMessage(RemoteMessage message) {
     debugPrint('📩 FCM: Foreground message received: ${message.messageId}');
     debugPrint('📩 FCM: Data: ${message.data}');
     debugPrint(
       '📩 FCM: Notification: ${message.notification?.title} - ${message.notification?.body}',
     );
+
+    if (_isDuplicateMessage(message)) {
+      debugPrint('FCM: Duplicate message id ${message.messageId}, skipping.');
+      return;
+    }
 
     // 1. Add to provider (for in-app notification list)
     _addNotificationToProvider(message);
@@ -367,6 +440,8 @@ class FcmService {
         importance: Importance.max,
         priority: Priority.max,
         icon: '@mipmap/ic_launcher',
+        largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+        color: const Color(0xFF2D8C50),
         playSound: true,
         enableVibration: true,
         showWhen: true,

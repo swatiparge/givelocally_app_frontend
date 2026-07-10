@@ -71,12 +71,26 @@ class _MapViewScreenState extends ConsumerState<MapViewScreen> {
 
   void _startListeningToDonations() {
     _donationsSubscription?.cancel();
-    
-    final query = FirebaseFirestore.instance
+
+    Query query = FirebaseFirestore.instance
         .collection('donations')
-        .where('status', whereIn: ['active', 'reserved'])
-        .orderBy('created_at', descending: true)
-        .limit(80);
+        .where('status', whereIn: ['active', 'reserved']);
+
+    if (_selectedCategory == 'All') {
+      query = query.orderBy('created_at', descending: true).limit(80);
+    } else {
+      // Equality-only filter (no composite index needed). Deliberately no
+      // orderBy('created_at') here: without a category filter, that's what
+      // picks which 80 docs we get, which let high-volume categories crowd
+      // out rarer ones (e.g. Blood/Appliances/Stationery) out of the window
+      // entirely — selecting that chip could show partial/zero results even
+      // though matching donations exist. Final display order is by distance
+      // anyway (see _processDonations), so dropping orderBy here doesn't
+      // change anything the user sees.
+      query = query
+          .where('category', isEqualTo: _selectedCategory.toLowerCase())
+          .limit(80);
+    }
 
     _donationsSubscription = query.snapshots().listen((snapshot) {
       _latestDocs = snapshot.docs;
@@ -462,9 +476,10 @@ class _MapViewScreenState extends ConsumerState<MapViewScreen> {
               onSelected: (v) {
                 if (v) {
                   setState(() => _selectedCategory = cats[i]);
-                  if (_latestDocs.isNotEmpty) {
-                    _processDonations(_latestDocs);
-                  }
+                  // Re-subscribe with the new category filter applied
+                  // server-side, rather than re-filtering the old
+                  // recency-capped batch client-side.
+                  _startListeningToDonations();
                 }
               },
               selectedColor: Colors.green,

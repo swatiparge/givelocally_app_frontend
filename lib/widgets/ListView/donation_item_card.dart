@@ -137,39 +137,45 @@ class DonationItemCard extends StatelessWidget {
                     ),
 
                   // ── "Reserved" overlay stamp ─────────────────────────
+                  // ── "Reserved" overlay stamp ─────────────────────────
                   if (isReserved)
                     Positioned.fill(
                       child: ClipRRect(
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(16),
                         ),
-                        child: Container(
-                          color: Colors.black.withOpacity(0.30),
-                          alignment: Alignment.center,
-                          child: Transform.rotate(
-                            angle: -0.35, // ~-20° tilted stamp look
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B), // amber
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.6),
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: const Text(
-                                'RESERVED',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 1.5,
+                        child: Stack(
+                          children: [
+                            Container(color: Colors.black.withOpacity(0.15)),
+                            Positioned(
+                              top: 20,
+                              right: -35,
+                              child: Transform.rotate(
+                                angle: 0.785398, // ~45 degrees
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  width: 140,
+                                  color: const Color(0xFFE53935), // Red
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: const [
+                                      Icon(Icons.lock_outline, size: 12, color: Colors.white),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'RESERVED',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.0,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -217,12 +223,22 @@ class DonationItemCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      distance.trim().isEmpty
-                          ? category
-                          : "$category • $distance away",
-                      style: TextStyle(
-                          color: Colors.grey.shade500, fontSize: 12),
+                    Row(
+                      children: [
+                        Icon(Icons.near_me_outlined, size: 14, color: Colors.grey.shade400),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            distance.trim().isEmpty
+                                ? category
+                                : "$category • $distance",
+                            style: TextStyle(
+                                color: Colors.grey.shade500, fontSize: 13),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                     if (_timeAgo().isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -268,15 +284,42 @@ class DonationItemCard extends StatelessWidget {
                         ),
                         // CTA: lock icon when reserved, "Request" when available
                         if (isReserved)
-                          Icon(Icons.lock_outline,
-                              size: 14, color: Colors.grey.shade400)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFEBEE), // very light red
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.red.shade200),
+                            ),
+                            child: Row(
+                              children: const [
+                                Icon(Icons.lock_outline, size: 12, color: Color(0xFFD32F2F)),
+                                SizedBox(width: 4),
+                                Text(
+                                  "Reserved",
+                                  style: TextStyle(
+                                    color: Color(0xFFD32F2F),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
                         else if (!isPostedByMe)
-                          Text(
-                            "Request",
-                            style: TextStyle(
-                              color: Colors.green.shade700,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Text(
+                              "Request",
+                              style: TextStyle(
+                                color: Color(0xFF2E7D32),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                       ],

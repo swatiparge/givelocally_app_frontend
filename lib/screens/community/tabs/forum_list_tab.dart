@@ -55,11 +55,10 @@ class _ForumListTabState extends ConsumerState<ForumListTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      _buildCategoryChip('All', 'all', selectedCategory),
-                      _buildCategoryChip('Donation Help', 'donation_help', selectedCategory),
-                      _buildCategoryChip('General Chat', 'general_chat', selectedCategory),
-                      _buildCategoryChip('Success Stories', 'success_stories', selectedCategory),
-                      _buildCategoryChip('Feedback', 'feedback', selectedCategory),
+                      _buildCategoryChip('All', 'all', selectedCategory, const Color(0xFF337651)),
+                      _buildCategoryChip('Success Stories', 'success_stories', selectedCategory, const Color(0xFFF59E0B)),
+                      _buildCategoryChip('Donation Help', 'donation_help', selectedCategory, const Color(0xFF3B82F6)),
+                      _buildCategoryChip('General Chat', 'general_chat', selectedCategory, const Color(0xFFA855F7)),
                     ],
                   ),
                 ),
@@ -100,13 +99,14 @@ class _ForumListTabState extends ConsumerState<ForumListTab> {
       floatingActionButton: FloatingActionButton(
         heroTag: 'create_forum_post',
         onPressed: () => context.push('/community/create'),
-        backgroundColor: const Color(0xFF22C55E),
-        child: const Icon(Icons.add_comment, color: Colors.white),
+        backgroundColor: const Color(0xFF1E4B33),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: const Icon(Icons.edit_outlined, color: Colors.white),
       ),
     );
   }
 
-  Widget _buildCategoryChip(String label, String value, String selectedValue) {
+  Widget _buildCategoryChip(String label, String value, String selectedValue, Color color) {
     final isSelected = value == selectedValue;
     return GestureDetector(
       onTap: () {
@@ -116,18 +116,19 @@ class _ForumListTabState extends ConsumerState<ForumListTab> {
         margin: const EdgeInsets.only(right: 12),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF22C55E).withOpacity(0.1) : Colors.grey.shade100,
+          color: isSelected ? color : Colors.white,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: isSelected ? const Color(0xFF22C55E) : Colors.transparent,
+            color: isSelected ? color : color.withOpacity(0.5),
             width: 1.5,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? const Color(0xFF166534) : const Color(0xFF64748B),
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            color: isSelected ? Colors.white : color,
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
           ),
         ),
       ),

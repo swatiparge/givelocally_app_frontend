@@ -56,7 +56,21 @@ class _ViewAllDonationsScreenState
     if (!_scrollController.hasClients) return;
     final threshold = _scrollController.position.maxScrollExtent - 300;
     if (_scrollController.position.pixels >= threshold) {
-      setState(() => _donationsLimit += _pageSize);
+      if (widget.category != "requests") {
+        final streamAsync = ref.read(viewAllDonationsStreamProvider((
+          lat: widget.lat,
+          lng: widget.lng,
+          category: widget.category.trim(),
+          categories: widget.categories,
+          limit: _donationsLimit,
+        )));
+
+        if (!streamAsync.isLoading && streamAsync.valueOrNull != null) {
+          if (streamAsync.valueOrNull!.length >= _donationsLimit) {
+            setState(() => _donationsLimit += _pageSize);
+          }
+        }
+      }
     }
   }
 
@@ -175,60 +189,61 @@ class _ViewAllDonationsScreenState
       ),
       child: Row(
         children: [
-          Icon(Icons.tune, size: 18, color: Colors.green.shade700),
+          Icon(Icons.tune, size: 20, color: Colors.grey.shade600),
           const SizedBox(width: 8),
           const Text(
-            "Distance Filter:",
+            "Distance:",
             style: TextStyle(
-              fontSize: 14,
-              color: Color(0xFF1A1C1E),
+              fontSize: 15,
+              color: Colors.grey,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(width: 12),
-          _distanceDropdown(),
-          const Spacer(),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _distancePill("All", null),
+                  _distancePill("< 1km", 1.0),
+                  _distancePill("< 5km", 5.0),
+                  _distancePill("< 10km", 10.0),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _distanceDropdown() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      decoration: BoxDecoration(
-        color: Colors.green.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.green.shade200),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<double?>(
-          value: _currentRadius,
-          isDense: true,
-          icon: Icon(Icons.keyboard_arrow_down, color: Colors.green.shade700),
+  Widget _distancePill(String label, double? value) {
+    bool isSelected = _currentRadius == value;
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _currentRadius = value;
+          _initFetch();
+        });
+      },
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF2E7D32) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF2E7D32) : Colors.grey.shade300,
+          ),
+        ),
+        child: Text(
+          label,
           style: TextStyle(
-            color: Colors.green.shade900,
+            color: isSelected ? Colors.white : const Color(0xFF2E7D32),
             fontWeight: FontWeight.bold,
             fontSize: 13,
           ),
-          items: [
-            const DropdownMenuItem<double?>(
-              value: null,
-              child: Text("All"),
-            ),
-            ...[1.0, 3.0, 5.0, 10.0, 50.0].map((radius) {
-              return DropdownMenuItem<double?>(
-                value: radius,
-                child: Text("${radius.toInt()} km"),
-              );
-            }),
-          ],
-          onChanged: (val) {
-            setState(() {
-              _currentRadius = val;
-              _initFetch();
-            });
-          },
         ),
       ),
     );
@@ -261,8 +276,6 @@ class _ViewAllDonationsScreenState
         item['username'] ??
         item['name'] ??
         "Donor";
-    final String userImage =
-        item['userImage'] ?? item['donorImage'] ?? item['profilePicture'] ?? "";
     final String userRating =
         (item['userRating'] ??
                 item['donorRating'] ??
@@ -272,12 +285,41 @@ class _ViewAllDonationsScreenState
 
     // Format distance nicely
     String distanceStr = "Nearby";
-    if (item['distance'] != null) {
-      final d = item['distance'];
+    final distVal = item['distance_km'] ?? item['distance'];
+    if (distVal != null && distVal is num) {
+      final d = distVal.toDouble();
       distanceStr = d < 1
           ? "${(d * 1000).toInt()}m away"
           : "${d.toStringAsFixed(1)}km away";
     }
+
+    // Format time ago nicely
+    final createdAt = item['createdAt'] ?? item['timestamp'] ?? item['created_at'];
+    String timeAgoStr = "Just now";
+    if (createdAt != null) {
+      DateTime? dt;
+      if (createdAt is Timestamp) {
+        dt = createdAt.toDate();
+      } else if (createdAt is String) {
+        dt = DateTime.tryParse(createdAt);
+      } else if (createdAt is int) {
+        dt = DateTime.fromMillisecondsSinceEpoch(createdAt);
+      }
+      
+      if (dt != null) {
+        final diff = DateTime.now().difference(dt);
+        if (diff.inDays > 0) {
+          timeAgoStr = "${diff.inDays}d ago";
+        } else if (diff.inHours > 0) {
+          timeAgoStr = "${diff.inHours}h ago";
+        } else if (diff.inMinutes > 0) {
+          timeAgoStr = "${diff.inMinutes}m ago";
+        }
+      }
+    }
+
+    final String title = item['title'] ?? item['item_name'] ?? "Item";
+    final String description = item['description'] ?? "No description provided.";
 
     return InkWell(
       onTap: () {
@@ -294,203 +336,224 @@ class _ViewAllDonationsScreenState
           context.goToDonationDetail(item as Map<String, dynamic>);
         }
       },
-      child: Opacity(
-        opacity: isReserved ? 0.75 : 1.0,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          decoration: BoxDecoration(
-            color: isReserved ? const Color(0xFFF5F5F5) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: isReserved ? Border.all(color: Colors.grey.shade300) : null,
-            boxShadow: [
-              if (!isReserved)
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // IMAGE SECTION
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                  child: isRequest
+                      ? Container(
+                          height: 220,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.green.shade400, Colors.green.shade700],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: const Center(
+                            child: Icon(Icons.campaign, color: Colors.white, size: 60),
+                          ),
+                        )
+                      : imageUrl.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: imageUrl,
+                              height: 220,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 600,
+                              errorWidget: (c, e, s) => _imagePlaceholder(item['category']),
+                            )
+                          : _imagePlaceholder(item['category']),
                 ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(16),
-                    ),
-                    child: isRequest
-                        ? Container(
-                            height: 200,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Colors.green.shade400, Colors.green.shade700],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                            ),
-                            child: const Center(
-                              child: Icon(Icons.campaign, color: Colors.white, size: 60),
-                            ),
-                          )
-                        : imageUrl.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: imageUrl,
-                                height: 200,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                                memCacheWidth: 600,
-                                errorWidget: (c, e, s) => _imagePlaceholder(item['category']),
-                              )
-                            : _imagePlaceholder(item['category']),
-                  ),
-                  if (isReserved)
-                    Positioned.fill(
-                      child: ClipRRect(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(16),
-                        ),
-                        child: Container(
-                          color: Colors.black.withOpacity(0.35),
-                          alignment: Alignment.center,
-                          child: Transform.rotate(
-                            angle: -0.35,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.6),
-                                  width: 2,
-                                ),
-                              ),
-                              child: const Text(
-                                'RESERVED',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                // Overlay Gradient
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withOpacity(0.3),
+                          Colors.transparent,
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.6),
+                        ],
                       ),
                     ),
-                  if (!isReserved)
-                    Positioned(
-                      top: 12,
-                      left: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          isRequest ? "Request" : "Free",
-                          style: TextStyle(
-                            color: isRequest ? Colors.blue.shade700 : const Color(0xFF4CAF50),
-                            fontWeight: FontWeight.bold,
+                  ),
+                ),
+                // Top Left Badge
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isReserved ? Colors.red.shade600 : const Color(0xFF2E7D32),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isReserved) ...[
+                          const Icon(Icons.lock_outline, color: Colors.white, size: 14),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          isReserved ? "Reserved" : "FREE",
+                          style: const TextStyle(
+                            color: Colors.white,
                             fontSize: 12,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
-                    ),
-                if (isPostedByMe)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade100,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        "My Post",
-                        style: TextStyle(
-                          color: Colors.blue.shade700,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
+                      ],
                     ),
                   ),
+                ),
+                // Top Right My Post Badge OR Heart
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: isPostedByMe
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.6),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 14),
+                              const SizedBox(width: 4),
+                              const Text(
+                                "My Post",
+                                style: TextStyle(
+                                  color: Colors.greenAccent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.favorite_border, color: Colors.grey, size: 18),
+                        ),
+                ),
+                // Bottom Left Distance
+                Positioned(
+                  bottom: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.6),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.near_me, color: Colors.white, size: 12),
+                        const SizedBox(width: 4),
+                        Text(
+                          distanceStr,
+                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Bottom Right Time
+                Positioned(
+                  bottom: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.6),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.access_time, color: Colors.white, size: 12),
+                        const SizedBox(width: 4),
+                        Text(
+                          timeAgoStr,
+                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
+            // DETAILS SECTION
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          isRequest ? (item['item_name'] ?? item['title'] ?? "Request") : (item['title'] ?? "Item"),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF212121),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        distanceStr,
-                        style: TextStyle(
-                          color: Colors.green.shade700,
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
                   Text(
-                    "${item['category'] ?? 'General'}",
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xFF757575),
-                      fontSize: 14,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1A1C1E),
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    height: 1,
+                    color: Colors.grey.shade100,
                   ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
                       CircleAvatar(
-                        radius: 18,
-                        backgroundColor: Colors.grey.shade200,
-                        backgroundImage: userImage.isNotEmpty
-                            ? NetworkImage(userImage)
-                            : null,
-                        child: userImage.isEmpty
-                            ? const Icon(
-                                Icons.person,
-                                size: 20,
-                                color: Colors.grey,
-                              )
-                            : null,
+                        radius: 16,
+                        backgroundColor: const Color(0xFF2E7D32),
+                        child: const Icon(Icons.person, size: 18, color: Colors.white),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,58 +562,110 @@ class _ViewAllDonationsScreenState
                               isPostedByMe ? "You" : donorName,
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: Color(0xFF212121),
+                                fontSize: 15,
+                                color: Color(0xFF1A1C1E),
                               ),
                             ),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.star,
-                                  color: Colors.amber,
-                                  size: 14,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  userRating,
-                                  style: const TextStyle(
-                                    color: Color(0xFF757575),
-                                    fontSize: 12,
+                            if (!isPostedByMe)
+                              Row(
+                                children: [
+                                  Row(
+                                    children: List.generate(4, (index) => const Icon(Icons.star, color: Colors.amber, size: 12))
+                                      ..add(const Icon(Icons.star_border, color: Colors.amber, size: 12)),
                                   ),
-                                ),
-                              ],
-                            ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    userRating,
+                                    style: const TextStyle(
+                                      color: Colors.grey,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            if (isPostedByMe)
+                              Row(
+                                children: [
+                                  Row(
+                                    children: List.generate(4, (index) => const Icon(Icons.star, color: Colors.amber, size: 12))
+                                      ..add(const Icon(Icons.star_half, color: Colors.amber, size: 12)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Text(
+                                    "4.5",
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
-                      if (!isPostedByMe)
-                        ElevatedButton.icon(
-                          onPressed: isReserved
-                              ? null
-                              : () => context.goToDonationDetail(
-                                    item as Map<String, dynamic>,
-                                  ),
-                          icon: isReserved 
-                              ? const Icon(Icons.lock_outline, size: 16) 
-                              : const SizedBox.shrink(),
-                          label: Text(
-                            isReserved ? "Reserved" : "Request",
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                      if (isPostedByMe)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F8E9),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFFA5D6A7), width: 1),
                           ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isReserved 
-                                ? Colors.grey.shade200 
-                                : const Color(0xFFF1F8E9),
-                            foregroundColor: isReserved 
-                                ? Colors.grey.shade600 
-                                : const Color(0xFF4CAF50),
-                            elevation: 0,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: isReserved ? 14 : 20,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(24),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.edit, color: Color(0xFF2E7D32), size: 14),
+                              SizedBox(width: 4),
+                              Text(
+                                "Edit Post",
+                                style: TextStyle(
+                                  color: Color(0xFF2E7D32),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (isReserved)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.red.shade200, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_outline, color: Colors.red.shade600, size: 14),
+                              const SizedBox(width: 4),
+                              Text(
+                                "Reserved",
+                                style: TextStyle(
+                                  color: Colors.red.shade600,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2E7D32),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            "Request",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
                             ),
                           ),
                         ),
@@ -562,9 +677,10 @@ class _ViewAllDonationsScreenState
           ],
         ),
       ),
-      ), // Close Opacity
-    ); // Close InkWell
+    );
   }
+
+
 
   Widget _buildRequestCard(BuildContext context, dynamic item) {
     final String requesterId = item['userId'] ??
@@ -773,52 +889,84 @@ class _ViewAllDonationsScreenState
       limit: _donationsLimit,
     )));
 
-    return streamAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text("Error: $e")),
-      data: (rawItems) {
-        final items = _applySorting(rawItems);
-        final filtered = items.where((item) {
-          if (item['category'] != 'blood') return true;
-          final verificationStatus = item['verification_status'] ?? 'approved';
-          final isPostedByMe = currentUserId != null &&
-              (item['donorId'] == currentUserId || item['userId'] == currentUserId);
-          return verificationStatus == 'approved' || isPostedByMe;
-        }).where((item) {
-          if (_currentRadius == null) return true;
-          final dist = item['distance'];
-          return dist == null || (dist as double) <= _currentRadius!;
-        }).toList();
+    final rawItems = streamAsync.valueOrNull ?? [];
 
-        if (filtered.isEmpty) {
-          return ListView(children: [
-            SizedBox(height: MediaQuery.of(context).size.height * 0.3),
-            const Center(child: Text("No items found in this range.")),
-            const Center(
-              child: Text(
-                "Try increasing the distance filter.",
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-              ),
-            ),
-          ]);
-        }
+    if (rawItems.isEmpty && streamAsync.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (rawItems.isEmpty && streamAsync.hasError) {
+      return Center(child: Text("Error: ${streamAsync.error}"));
+    }
 
-        // If we've pulled back exactly as many docs as we asked for, there may
-        // be more — show a small loading footer while the next page streams in.
-        final mayHaveMore = rawItems.length >= _donationsLimit;
+    final items = _applySorting(rawItems);
+    final filtered = items.where((item) {
+      if (item['category'] != 'blood') return true;
+      final verificationStatus = item['verification_status'] ?? 'approved';
+      final isPostedByMe = currentUserId != null &&
+          (item['donorId'] == currentUserId || item['userId'] == currentUserId);
+      return verificationStatus == 'approved' || isPostedByMe;
+    }).where((item) {
+      if (_currentRadius == null) return true;
+      final distVal = item['distance_km'] ?? item['distance'];
+      if (distVal == null) return true;
+      return (distVal as num).toDouble() <= _currentRadius!;
+    }).toList();
+
+    if (filtered.isEmpty) {
+      return ListView(children: [
+        SizedBox(height: MediaQuery.of(context).size.height * 0.3),
+        const Center(child: Text("No items found in this range.")),
+        const Center(
+          child: Text(
+            "Try increasing the distance filter.",
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ),
+      ]);
+    }
+
+    // If we've pulled back exactly as many docs as we asked for, there may
+    // be more — show a small loading footer while the next page streams in.
+    final mayHaveMore = rawItems.length >= _donationsLimit || streamAsync.isLoading;
 
         return ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.all(16),
-          itemCount: filtered.length + (mayHaveMore ? 1 : 0),
+          itemCount: filtered.length + 1 + (mayHaveMore ? 1 : 0),
           itemBuilder: (context, index) {
-            if (index >= filtered.length) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Row(
+                  children: [
+                    Text(
+                      "Showing ${filtered.length} results",
+                      style: const TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Container(
+                        height: 1,
+                        color: Colors.grey.shade300,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final itemIndex = index - 1;
+
+            if (itemIndex >= filtered.length) {
               return const Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(child: CircularProgressIndicator()),
               );
             }
-            final item = filtered[index];
+            final item = filtered[itemIndex];
             final isPostedByMe = currentUserId != null &&
                 (item['donorId'] == currentUserId || item['userId'] == currentUserId);
             if (item['category'] == 'blood') {
@@ -834,8 +982,6 @@ class _ViewAllDonationsScreenState
             return _buildVerticalListCard(context, item, isPostedByMe);
           },
         );
-      },
-    );
   }
 
   Widget _buildRequestsList(String? currentUserId) {

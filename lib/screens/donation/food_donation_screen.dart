@@ -48,7 +48,7 @@ class _FoodDonationScreenState extends ConsumerState<FoodDonationScreen> {
   final TextEditingController _qtyController = TextEditingController(text: "1");
 
   String _selectedUnit = "Servings";
-  final List<String> _unitOptions = ["Servings", "Kgs"];
+  final List<String> _unitOptions = ["Servings", "Kgs", "Packets", "Pieces"];
 
   DateTime _bestBefore = DateTime.now().add(const Duration(hours: 24));
   DateTime _pickupStartTime = DateTime.now().add(const Duration(minutes: 30));

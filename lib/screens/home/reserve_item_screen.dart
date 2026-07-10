@@ -248,7 +248,7 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
             const Text(
               "Reservation Confirmed!",
               style: TextStyle(
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.bold,
                 fontSize: 20,
                 color: Color(0xFF1A1C1E),
               ),
@@ -314,25 +314,59 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
         .toUpperCase();
     final images = widget.donation['images'] as List?;
     final imageUrl = (images != null && images.isNotEmpty) ? images[0] : '';
+    
+    final rating = (widget.donation['userRating'] ?? 
+                    widget.donation['donorRating'] ?? 
+                    widget.donation['averageRating'] ?? 
+                    0.0).toString();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBFBFB),
+      backgroundColor: const Color(0xFFF2F4F2),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Confirm Reservation',
-          style: TextStyle(
-            color: Colors.black,
-            fontWeight: FontWeight.w900,
-            fontSize: 18,
+        leadingWidth: 70,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 20.0, top: 8, bottom: 8),
+          child: InkWell(
+            onTap: () => Navigator.pop(context),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF2F4F2),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.arrow_back, color: Colors.black, size: 20),
+            ),
           ),
         ),
-        centerTitle: true,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Confirm Reservation',
+              style: TextStyle(
+                color: Color(0xFF1A1C1E),
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Review details before completing',
+              style: TextStyle(
+                color: Colors.blueGrey.shade400,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        centerTitle: false,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(color: Colors.black.withOpacity(0.05), height: 1),
+        ),
       ),
       body: Column(
         children: [
@@ -342,55 +376,60 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildItemCard(imageUrl, title, distance, category),
+                  _buildItemCard(imageUrl, title, distance, category, rating),
                   const SizedBox(height: 32),
                   const Text(
                     "PAYMENT SUMMARY",
                     style: TextStyle(
-                      color: Colors.blueGrey,
+                      color: Color(0xFF9CA3AF),
                       fontSize: 12,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.bold,
                       letterSpacing: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   _buildPaymentSummaryCard(),
                   const SizedBox(height: 32),
                   const Text(
                     "PICKUP METHOD",
                     style: TextStyle(
-                      color: Colors.blueGrey,
+                      color: Color(0xFF9CA3AF),
                       fontSize: 12,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.bold,
                       letterSpacing: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
                   const Text(
-                    'After reservation, you will get the complete location of the donor to pickup the item.',
+                    "After reservation, you'll receive the donor's full address.",
                     style: TextStyle(
-                      color: Colors.grey,
+                      color: Color(0xFF9CA3AF),
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 16),
                   _buildPickupOption(
                     id: 'self',
-                    title: category == 'BLOOD' ? 'OPT IN' : 'Self Pickup',
-                    subtitle: category == 'BLOOD'
-                        ? 'Confirm your availability and visit the hospital directly.'
-                        : 'Pay only ₹9 platform fee. You coordinate the pickup yourself.',
+                    title: 'Self Pickup',
+                    subtitle: 'You coordinate the pickup directly with the donor. Free of extra charge.',
                     isSelected: _pickupMethod == 'self',
+                    icon: Icons.accessibility_new_rounded,
+                    tagText: 'Recommended',
+                    tagColor: const Color(0xFFE6F4EA),
+                    tagTextColor: const Color(0xFF2D8C50),
                   ),
                   if (category != 'BLOOD') ...[
                     const SizedBox(height: 12),
                     _buildPickupOption(
                       id: 'third_party',
                       title: 'Third-Party Delivery',
-                      subtitle:
-                          'Use services like Porter or Dunzo at your convenience. Extra delivery fees apply.',
+                      subtitle: 'Use services like Porter or Dunzo. Extra delivery fees apply at checkout.',
                       isSelected: _pickupMethod == 'third_party',
+                      icon: Icons.local_shipping_outlined,
+                      tagText: 'Extra fees',
+                      tagColor: const Color(0xFFFFF3E0),
+                      tagTextColor: const Color(0xFFE65100),
                     ),
                   ],
                 ],
@@ -408,37 +447,38 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
     String title,
     dynamic distance,
     String category,
+    String rating,
   ) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.black.withOpacity(0.05)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withOpacity(0.02),
             blurRadius: 15,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: imageUrl.isNotEmpty
                 ? CachedNetworkImage(
                     imageUrl: imageUrl,
-                    width: 80,
-                    height: 80,
+                    width: 72,
+                    height: 72,
                     fit: BoxFit.cover,
                     memCacheWidth: 160,
                   )
                 : Container(
-                    width: 80,
-                    height: 80,
-                    color: backgroundGrey,
+                    width: 72,
+                    height: 72,
+                    color: const Color(0xFFF4F6F4),
                     child: const Icon(Icons.image_outlined, color: Colors.grey),
                   ),
           ),
@@ -446,44 +486,85 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: primaryGreen.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    category,
-                    style: TextStyle(
-                      color: primaryGreen,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE6F4EA),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.bolt, color: Color(0xFF2D8C50), size: 12),
+                          const SizedBox(width: 4),
+                          Text(
+                            category,
+                            style: const TextStyle(
+                              color: Color(0xFF2D8C50),
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF275C42),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        "FREE",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(
                   title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
                     color: Color(0xFF1A1C1E),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(Icons.location_on, size: 14, color: primaryGreen),
+                    const Icon(Icons.near_me_outlined, size: 14, color: Color(0xFF2D8C50)),
+                    const SizedBox(width: 4),
                     Text(
-                      " $distance km away",
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
+                      "$distance km away",
+                      style: const TextStyle(
+                        color: Color(0xFF6B7280),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(width: 3, height: 3, decoration: const BoxDecoration(color: Color(0xFFD1D5DB), shape: BoxShape.circle)),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.star, size: 14, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 4),
+                    Text(
+                      rating,
+                      style: const TextStyle(
+                        color: Color(0xFF6B7280),
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
@@ -500,11 +581,10 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
 
   Widget _buildPaymentSummaryCard() {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: Colors.black.withOpacity(0.05)),
+        borderRadius: BorderRadius.circular(28),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.02),
@@ -516,67 +596,84 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
       child: Column(
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Text(
-                    "Platform Fee",
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 20,
-                      color: Color(0xFF1A1C1E),
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    "Secure reservation service",
-                    style: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF275C42),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.shield_outlined, color: Colors.white, size: 24),
               ),
-              Text(
-                "₹9",
-                style: TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w900,
-                  color: primaryGreen,
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      "Platform Fee",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: Color(0xFF1A1C1E),
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      "Secure reservation service",
+                      style: TextStyle(
+                        color: Color(0xFF6B7280),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF275C42),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Text(
+                  "₹ 9",
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          const Divider(height: 1),
-          const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: primaryGreen.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.info, color: primaryGreen, size: 18),
-              ),
-              const SizedBox(width: 16),
-              const Expanded(
-                child: Text(
-                  "This small fee helps us keep the platform running and ensures your item is reserved securely.",
-                  style: TextStyle(
-                    color: Colors.blueGrey,
-                    fontSize: 13,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4FBF6),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE6F4EA)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Icon(Icons.info_outline, color: Color(0xFF2D8C50), size: 18),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    "This small fee keeps the platform running and ensures your item is reserved securely.",
+                    style: TextStyle(
+                      color: Color(0xFF2D8C50),
+                      fontSize: 13,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -588,28 +685,26 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
     required String title,
     required String subtitle,
     required bool isSelected,
+    required IconData icon,
+    required String tagText,
+    required Color tagColor,
+    required Color tagTextColor,
   }) {
     return InkWell(
       onTap: () => setState(() => _pickupMethod = id),
-      borderRadius: BorderRadius.circular(32),
+      borderRadius: BorderRadius.circular(28),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(32),
+          color: isSelected ? const Color(0xFFF4FBF6) : Colors.white,
+          borderRadius: BorderRadius.circular(28),
           border: Border.all(
-            color: isSelected ? primaryGreen : Colors.black.withOpacity(0.05),
+            color: isSelected ? const Color(0xFF2D8C50) : Colors.black.withOpacity(0.05),
             width: isSelected ? 2 : 1,
           ),
           boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: primaryGreen.withOpacity(0.1),
-                blurRadius: 15,
-                offset: const Offset(0, 8),
-              )
-            else
+            if (!isSelected)
               BoxShadow(
                 color: Colors.black.withOpacity(0.02),
                 blurRadius: 10,
@@ -618,24 +713,59 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
           ],
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: isSelected ? const Color(0xFF275C42) : const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, color: isSelected ? Colors.white : const Color(0xFF6B7280), size: 24),
+            ),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 18,
-                      color: Color(0xFF1A1C1E),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: Color(0xFF1A1C1E),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: tagColor,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          tagText,
+                          style: TextStyle(
+                            color: tagTextColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      color: Colors.grey,
+                    style: TextStyle(
+                      color: isSelected ? const Color(0xFF4B5563) : const Color(0xFF6B7280),
                       fontSize: 13,
                       height: 1.4,
                       fontWeight: FontWeight.w500,
@@ -645,14 +775,18 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
               ),
             ),
             const SizedBox(width: 16),
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected ? primaryGreen : Colors.grey.shade300,
-                  width: isSelected ? 7 : 2,
+            Padding(
+              padding: const EdgeInsets.only(top: 12.0),
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected ? const Color(0xFF275C42) : Colors.grey.shade300,
+                    width: isSelected ? 6 : 2,
+                  ),
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -667,13 +801,7 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
       decoration: BoxDecoration(
         color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 20,
-            offset: const Offset(0, -10),
-          ),
-        ],
+        border: Border(top: BorderSide(color: Colors.black.withOpacity(0.05))),
       ),
       child: SafeArea(
         child: Column(
@@ -686,15 +814,15 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
                   "Total Payment",
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.blueGrey,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF6B7280),
                   ),
                 ),
-                Text(
-                  "₹9.00",
+                const Text(
+                  "₹ 9.00",
                   style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
                     color: Color(0xFF1A1C1E),
                   ),
                 ),
@@ -706,11 +834,11 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
               height: 60,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryGreen,
+                  backgroundColor: const Color(0xFF275C42),
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                 ),
                 onPressed: _isLoading ? null : _processPayment,
@@ -727,12 +855,12 @@ class _ReserveItemScreenState extends ConsumerState<ReserveItemScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           const Icon(Icons.shield_outlined, size: 20),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           Text(
                             category == 'BLOOD' ? "Confirm Opt In" : "Complete Reservation",
                             style: const TextStyle(
                               fontSize: 18,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],

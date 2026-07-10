@@ -24,6 +24,7 @@ import '../profile/profile_page.dart';
 import '../profile/my_donations_screen.dart';
 import '../profile/received_items_screen.dart';
 import '../chat/chat_list_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../donation/request_item_screen.dart';
 import '../auth/location_confirmation_screen.dart';
 import '../community/community_hub_screen.dart';
@@ -48,6 +49,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
   String _currentAddress = kDefaultAddress;
   // Start with null so widgets can show loading until a real location arrives.
   LatLng? _currentPosition;
+  // True once we have an explicit location (saved on the user's profile or
+  // manually picked). GPS auto-detection must never override this.
+  bool _hasExplicitLocation = false;
 
   @override
   void initState() {
@@ -60,14 +64,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
         setState(() {
           _currentPosition = LatLng(user.latitude!, user.longitude!);
           _currentAddress = user.area ?? user.address ?? kDefaultAddress;
+          _hasExplicitLocation = true;
         });
+      } else {
+        // Only fall back to live GPS when the user has no saved location yet.
+        _detectAndSetLocation();
       }
-      // Then refine with live GPS (may update again if more precise).
-      _detectAndSetLocation();
     });
   }
 
   Future<void> _detectAndSetLocation() async {
+    if (_hasExplicitLocation) return;
     final pos = await GeolocationService.getCurrentPosition();
     if (pos == null || !mounted) return;
 
@@ -215,7 +222,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
       if (userModel != null && userModel.latitude != null && userModel.longitude != null) {
         setState(() {
           _currentPosition = LatLng(userModel.latitude!, userModel.longitude!);
-          _currentAddress = userModel.area ?? userModel.address ?? kDefaultAddress;
+
+          String newAddress = kDefaultAddress;
+          if (userModel.area != null && userModel.area!.isNotEmpty) {
+            newAddress = userModel.area!;
+          } else if (userModel.address != null && userModel.address!.isNotEmpty) {
+            newAddress = userModel.address!;
+          }
+          _currentAddress = newAddress;
+          _hasExplicitLocation = true;
         });
       }
     });
@@ -236,19 +251,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
       appBar: (_currentIndex == 3 || _currentIndex == 2 || _currentIndex == 1)
           ? null
           : AppHeader(
-              location: user?.area ?? _currentAddress,
+              location: (user?.area?.isNotEmpty == true) ? user!.area! : _currentAddress,
               onMenuTap: () => _scaffoldKey.currentState?.openEndDrawer(),
               onLocationTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => const LocationConfirmationScreen(
+                    builder: (context) => LocationConfirmationScreen(
                       navigateToProfileSetup: false,
+                      initialLocation: _currentPosition,
                     ),
                   ),
-                ).then((_) {
-                  _detectAndSetLocation();
-                });
+                );
+                // No need to re-detect via GPS here: saving a location in
+                // LocationConfirmationScreen refreshes the user profile,
+                // which the ref.listen above picks up and applies above.
               },
             ),
       endDrawer: Drawer(
@@ -384,7 +401,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => const ProfilePage(),
+                        builder: (context) => ProfilePage(),
                       ),
                     );
                   }),
@@ -450,38 +467,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                   _drawerItem(Icons.settings_outlined, "Settings", () {
                     Navigator.pop(context);
                   }, isComingSoon: true),
-                  _drawerItem(Icons.bug_report_outlined, "Debug Firestore", () async {
+
+                  _drawerItem(Icons.help_outline_rounded, "Help", () async {
                     Navigator.pop(context);
-                    try {
-                      final snapshot = await FirebaseFirestore.instance.collection('donations').limit(20).get();
-                      final docInfo = snapshot.docs.map((doc) => "${doc.id}: ${doc.data()}").join("\n\n");
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text("Firestore Donations"),
-                          content: SingleChildScrollView(
-                            child: SelectableText(docInfo.isEmpty ? "No donations found" : docInfo),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text("Close"),
-                            ),
-                          ],
-                        ),
-                      );
-                    } catch (e) {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text("Error"),
-                          content: Text(e.toString()),
-                        ),
-                      );
+                    final Uri emailLaunchUri = Uri(
+                      scheme: 'mailto',
+                      path: 'support@givelocally.in',
+                      query: 'subject=GiveLocally Support',
+                    );
+                    if (await canLaunchUrl(emailLaunchUri)) {
+                      await launchUrl(emailLaunchUri);
                     }
-                  }),
-                  _drawerItem(Icons.help_outline_rounded, "Help & Support", () {
-                    Navigator.pop(context);
                   }),
 
                   if (isAdmin) ...[
@@ -563,7 +559,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with RouteAware {
                     : MapViewScreen(initialPosition: _currentPosition ?? const LatLng(kDefaultLat, kDefaultLng)),
                 const CommunityHubScreen(),
                 const ChatListScreen(),
-                const ProfilePage(showBackButton: false),
+                ProfilePage(showBackButton: false),
               ],
             ),
           ),
