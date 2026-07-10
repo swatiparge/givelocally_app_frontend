@@ -188,26 +188,70 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
     debugPrint("DEBUG: ReceivedItemsScreen build() called. User ID: $uid");
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
+      backgroundColor: const Color(0xFFF2F4F2),
       appBar: AppBar(
         backgroundColor: Colors.white,
-        elevation: 0.5,
-        leading: const BackButton(color: Colors.black),
-        title: const Text(
-          "Received Items",
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+        elevation: 0,
+        leadingWidth: 70,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 20.0, top: 8, bottom: 8),
+          child: InkWell(
+            onTap: () => Navigator.pop(context),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF2F4F2),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.arrow_back, color: Colors.black, size: 20),
+            ),
+          ),
         ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Received Items",
+              style: TextStyle(
+                color: Color(0xFF1A1C1E),
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              "Track your claimed donations",
+              style: TextStyle(
+                color: Colors.blueGrey.shade400,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        centerTitle: false,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.filter_list, color: Colors.black),
-            onPressed: _showFilterSheet,
+          Padding(
+            padding: const EdgeInsets.only(right: 20.0, top: 8, bottom: 8),
+            child: InkWell(
+              onTap: _showFilterSheet,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF2F4F2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.tune, color: Color(0xFF4B5563), size: 20),
+              ),
+            ),
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
-          labelColor: const Color(0xFF2E7D32),
-          unselectedLabelColor: Colors.grey,
-          indicatorColor: const Color(0xFF2E7D32),
+          labelColor: const Color(0xFF1A1C1E),
+          unselectedLabelColor: const Color(0xFF9CA3AF),
+          indicatorColor: const Color(0xFF275C42),
           indicatorWeight: 3,
           labelStyle: const TextStyle(
             fontWeight: FontWeight.bold,
@@ -220,11 +264,20 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
                 children: [
                   const Text("Pending"),
                   const SizedBox(width: 8),
-                  _buildCountBadge(_pendingItemsFuture),
+                  _buildCountBadge(_pendingItemsFuture, true),
                 ],
               ),
             ),
-            const Tab(text: "Received"),
+            Tab(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text("Received"),
+                  const SizedBox(width: 8),
+                  _buildCountBadge(_completedItemsFuture, false),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -258,7 +311,7 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
     );
   }
 
-  Widget _buildCountBadge(Future<List<dynamic>> future) {
+  Widget _buildCountBadge(Future<List<dynamic>> future, bool isPending) {
     return FutureBuilder<List<dynamic>>(
       future: future,
       builder: (context, snapshot) {
@@ -268,7 +321,7 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
             height: 10,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: Color(0xFF2E7D32),
+              color: Color(0xFF275C42),
             ),
           );
         }
@@ -277,17 +330,23 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
         items = _filterByCategory(items);
         final count = items.length;
         if (count == 0) return const SizedBox.shrink();
+        
+        bool isSelected = false;
+        if ((isPending && _tabController.index == 0) || (!isPending && _tabController.index == 1)) {
+          isSelected = true;
+        }
+
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: const Color(0xFFE8F5E9),
-            borderRadius: BorderRadius.circular(10),
+            color: isSelected ? const Color(0xFF275C42) : const Color(0xFFE5E7EB),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             count.toString(),
-            style: const TextStyle(
-              color: Color(0xFF2E7D32),
-              fontSize: 10,
+            style: TextStyle(
+              color: isSelected ? Colors.white : const Color(0xFF6B7280),
+              fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -453,245 +512,254 @@ class _ReceivedItemsScreenState extends ConsumerState<ReceivedItemsScreen>
     final pickupTime = _formatPickupTime(data['pickupTime']);
 
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
+        border: Border(
+          top: BorderSide(color: const Color(0xFF1E4B33), width: 6),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.04),
-            blurRadius: 12,
+            blurRadius: 15,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Item Image
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: imageUrl.isNotEmpty && imageUrl.startsWith('http')
-                    ? CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        width: 80,
-                        height: 80,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 160,
-                        errorWidget: (context, error, stackTrace) =>
-                            _buildImagePlaceholder(data['category']),
-                      )
-                    : _buildImagePlaceholder(data['category']),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 17,
-                              color: Color(0xFF1A1C1E),
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusColor,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            statusLabel,
-                            style: TextStyle(
-                              color: statusTextColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today_outlined,
-                          size: 14,
-                          color: Colors.brown.shade400,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          "Pickup: $pickupTime",
-                          style: TextStyle(
-                            color: Colors.brown.shade700,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 12,
-                          backgroundImage:
-                              donorPhoto.isNotEmpty &&
-                                  donorPhoto.startsWith('http')
-                              ? NetworkImage(donorPhoto)
-                              : null,
-                          child:
-                              (donorPhoto.isEmpty ||
-                                  !donorPhoto.startsWith('http'))
-                              ? const Icon(Icons.person, size: 14)
-                              : null,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          "Gifted by $donorName",
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.blueGrey,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Item Image
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: imageUrl.isNotEmpty && imageUrl.startsWith('http')
+                      ? CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 160,
+                          errorWidget: (context, error, stackTrace) =>
+                              _buildImagePlaceholder(data['category']),
+                        )
+                      : _buildImagePlaceholder(data['category']),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Divider(height: 1, color: Color(0xFFF1F1F1)),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              // Chat Button - Compact size to fit both buttons
-              SizedBox(
-                width: 70,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    final chatDonationId =
-                        data['donationId'] ?? data['donation_id'] ?? data['id'];
-
-                    debugPrint("========== CHAT BUTTON PRESSED ==========");
-                    debugPrint("CHAT_BUTTON: chatDonationId = $chatDonationId");
-                    debugPrint("CHAT_BUTTON: donorId = $donorId");
-                    debugPrint("CHAT_BUTTON: title = $title");
-                    debugPrint("CHAT_BUTTON: All keys = ${data.keys.toList()}");
-
-                    if (chatDonationId == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            "Cannot open chat - missing donation ID",
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE6F4EA),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.bolt, color: Color(0xFF2D8C50), size: 12),
+                                const SizedBox(width: 4),
+                                Text(
+                                  (data['category'] ?? "Others").toString().toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Color(0xFF2D8C50),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                      return;
-                    }
-
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ChatScreen(
-                          donationId: chatDonationId.toString(),
-                          itemName: title,
-                          itemImage: imageUrl,
-                          requesterId: donorId?.toString(),
-                        ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3E8FF),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                color: Color(0xFF9333EA),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                  label: const Text("Chat", style: TextStyle(fontSize: 13)),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: BorderSide(color: Colors.grey.shade300),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                      const SizedBox(height: 10),
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                          color: Color(0xFF1A1C1E),
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 14,
+                            color: Color(0xFF2D8C50),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            "Pickup: $pickupTime",
+                            style: const TextStyle(
+                              color: Color(0xFF6B7280),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 12,
+                            backgroundColor: const Color(0xFF275C42),
+                            backgroundImage:
+                                donorPhoto.isNotEmpty &&
+                                    donorPhoto.startsWith('http')
+                                ? NetworkImage(donorPhoto)
+                                : null,
+                            child:
+                                (donorPhoto.isEmpty ||
+                                    !donorPhoto.startsWith('http'))
+                                ? const Icon(Icons.person, size: 14, color: Colors.white)
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            "Gifted by $donorName",
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF275C42),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              if (isPending) ...[
-                const SizedBox(width: 12),
-                // View Pickup Code Button - Expanded to take more space
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFF1F1F1)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                // Chat Button
                 Expanded(
-                  child: ElevatedButton.icon(
+                  flex: 1,
+                  child: OutlinedButton.icon(
                     onPressed: () {
-                      // The data already contains transaction fields from the query
-                      // Just ensure we have the donationId for reference
-                      final dataWithId = {
-                        ...data,
-                        'donationId': transactionId,
-                        // Keep any existing transaction fields that might already be in data
-                      };
-                      debugPrint("VIEW_PICKUP_CODE: Button pressed");
-                      debugPrint(
-                        "VIEW_PICKUP_CODE: transactionId = $transactionId",
-                      );
-                      debugPrint(
-                        "VIEW_PICKUP_CODE: data keys = ${data.keys.toList()}",
-                      );
-                      debugPrint(
-                        "VIEW_PICKUP_CODE: pickup_code in data = ${data['pickup_code']}",
-                      );
-                      debugPrint(
-                        "VIEW_PICKUP_CODE: dataWithId keys = ${dataWithId.keys.toList()}",
-                      );
-                      debugPrint(
-                        "VIEW_PICKUP_CODE: pickup_code in dataWithId = ${dataWithId['pickup_code']}",
-                      );
+                      final chatDonationId =
+                          data['donationId'] ?? data['donation_id'] ?? data['id'];
+
+                      if (chatDonationId == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              "Cannot open chat - missing donation ID",
+                            ),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                        return;
+                      }
+
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) =>
-                              PickupCodeScreen(initialData: dataWithId),
+                          builder: (context) => ChatScreen(
+                            donationId: chatDonationId.toString(),
+                            itemName: title,
+                            itemImage: imageUrl,
+                            requesterId: donorId?.toString(),
+                          ),
                         ),
-                      ).then((_) {
-                        debugPrint(
-                          "DEBUG: Returning from PickupCodeScreen, refreshing...",
-                        );
-                        setState(() {
-                          _loadData();
-                        });
-                      });
+                      );
                     },
-                    icon: const Icon(Icons.qr_code, size: 18),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF275C42)),
                     label: const Text(
-                      "View Pickup Code",
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      "Chat", 
+                      style: TextStyle(
+                        fontSize: 14, 
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF275C42),
+                      )
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF66BB6A),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(color: Color(0xFF275C42)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
                   ),
                 ),
+                if (isPending) ...[
+                  const SizedBox(width: 12),
+                  // View Pickup Code Button
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        final dataWithId = {
+                          ...data,
+                          'donationId': transactionId,
+                        };
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                PickupCodeScreen(initialData: dataWithId),
+                          ),
+                        ).then((_) {
+                          setState(() {
+                            _loadData();
+                          });
+                        });
+                      },
+                      icon: const Icon(Icons.qr_code, size: 18),
+                      label: const Text(
+                        "View Pickup Code",
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF275C42),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),

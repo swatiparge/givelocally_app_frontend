@@ -5,6 +5,7 @@
 import 'dart:math' show sin, cos, sqrt, atan2;
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:givelocally_app/services/api_service.dart';
@@ -428,30 +429,50 @@ double _deg2rad(double deg) => deg * (3.14159265358979323846 / 180);
 class PlatformStats {
   final int totalDonations;
   final int bloodRequests;
-  final int itemsGiven;
+  final int itemsReceived;
 
   const PlatformStats({
     this.totalDonations = 0,
     this.bloodRequests = 0,
-    this.itemsGiven = 0,
+    this.itemsReceived = 0,
   });
 }
 
+/// Personal stats for the signed-in user, shown in the home stats banner:
+/// donations they've posted, blood requests they've posted, and items
+/// they've received (picked up) from other donors. Watches
+/// [donationRefreshProvider] so it recomputes after creating a donation or
+/// completing a pickup, instead of staying cached for the whole session.
 final platformStatsProvider = FutureProvider<PlatformStats>((ref) async {
+  ref.watch(donationRefreshProvider);
+
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null) return const PlatformStats();
+
   final db = FirebaseFirestore.instance;
   try {
-    // Use only simple single-field equality queries — no composite index needed
+    // Simple single-field-equality queries only — no composite index needed.
     final results = await Future.wait([
-      db.collection('donations').count().get(),                                        // all donations
-      db.collection('donations').where('category', isEqualTo: 'blood').count().get(), // blood only
-      db.collection('donations').where('status', isEqualTo: 'completed').count().get(), // completed
+      db.collection('donations').where('donorId', isEqualTo: uid).count().get(),
+      db
+          .collection('donations')
+          .where('donorId', isEqualTo: uid)
+          .where('category', isEqualTo: 'blood')
+          .count()
+          .get(),
+      db
+          .collection('donations')
+          .where('claimed_by', isEqualTo: uid)
+          .where('status', isEqualTo: 'completed')
+          .count()
+          .get(),
     ]);
-    final allCount = results[0].count ?? 0;
-    final bloodCount = results[1].count ?? 0;
+    final myDonationsCount = results[0].count ?? 0;
+    final myBloodCount = results[1].count ?? 0;
     return PlatformStats(
-      totalDonations: allCount - bloodCount, // non-blood donations
-      bloodRequests: bloodCount,
-      itemsGiven: results[2].count ?? 0,
+      totalDonations: myDonationsCount - myBloodCount, // non-blood donations
+      bloodRequests: myBloodCount,
+      itemsReceived: results[2].count ?? 0,
     );
   } catch (_) {
     return const PlatformStats();

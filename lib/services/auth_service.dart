@@ -6,7 +6,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:givelocally_app/models/user_model.dart';
 import 'package:givelocally_app/config/environment.dart';
 import 'package:flutter/material.dart';
-import 'fcm_service.dart';
 
 // ============================================
 // AUTH SERVICE
@@ -76,8 +75,13 @@ class AuthService extends ChangeNotifier {
     _firebaseUser = user;
     if (user != null) {
       _loadUserData();
-      // Ensure FCM token is synced whenever auth state becomes valid
-      FcmService().initialize();
+      // NOTE: Do NOT call FcmService().initialize() here. It's already
+      // called once in main.dart, and FcmService registers its own internal
+      // authStateChanges listener that resyncs the FCM token on every login.
+      // Calling initialize() again here re-registers onMessage/
+      // onMessageOpenedApp/onTokenRefresh listeners on top of the existing
+      // ones (it was never idempotent), which is what caused push
+      // notifications to be handled — and shown — multiple times per event.
     } else {
       _userModel = null;
     }
@@ -104,6 +108,14 @@ class AuthService extends ChangeNotifier {
     } catch (e) {
       debugPrint('Error loading user data: $e');
     }
+  }
+
+  // ==========================================
+  // REFRESH USER DATA
+  // ==========================================
+  
+  Future<void> refreshUser() async {
+    await _loadUserData();
   }
 
   // ==========================================
@@ -142,6 +154,7 @@ class AuthService extends ChangeNotifier {
         },
         verificationFailed: (FirebaseAuthException e) {
           debugPrint('❌ Firebase Auth failed: ${e.code} - ${e.message}');
+          debugPrint('⚠️ FIREBASE OTP FAILURE REASON: code=${e.code}');
 
           // Specifically handle App Check failures
           if (e.message?.contains('App Check') == true || e.code == 'app-not-authorized') {
@@ -155,6 +168,7 @@ class AuthService extends ChangeNotifier {
               e.code == 'network-request-failed' ||
               e.code == 'operation-not-allowed') {
             debugPrint('🔄 Falling back to Twilio due to error: ${e.code}');
+            debugPrint('⚠️ NOTE: If "too-many-requests", wait 1 hour or use a different phone number.');
             _sendOTPWithTwilio(phoneNumber).then((val) {
               if (!sendCompleter.isCompleted) sendCompleter.complete(val);
             });
@@ -184,14 +198,16 @@ class AuthService extends ChangeNotifier {
       );
 
       return await sendCompleter.future.timeout(
-        const Duration(seconds: 15),
+        const Duration(seconds: 60),
         onTimeout: () {
-          debugPrint('⌛ OTP request timed out, falling back to Twilio');
+          debugPrint('⌛ OTP request timed out after 60s - Firebase did NOT respond');
+          debugPrint('⚠️ TIMEOUT FALLBACK TO TWILIO: This usually means Firebase Phone Auth is misconfigured or blocked.');
           return _sendOTPWithTwilio(phoneNumber);
         },
       );
     } catch (e) {
-      debugPrint('❌ Unexpected error during verifyPhoneNumber: $e');
+      debugPrint('❌ Unexpected EXCEPTION during verifyPhoneNumber: $e');
+      debugPrint('⚠️ EXCEPTION FALLBACK TO TWILIO: Check the error above for root cause.');
       return await _sendOTPWithTwilio(phoneNumber);
     }
   }

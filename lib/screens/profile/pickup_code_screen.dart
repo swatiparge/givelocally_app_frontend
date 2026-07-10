@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../services/api_service.dart';
 import '../../providers/auth_provider.dart';
 import '../chat/chat_screen.dart';
@@ -122,7 +123,7 @@ class PickupCodeScreen extends ConsumerWidget {
     final donorAsync = ref.watch(donorDetailsProvider(donorId));
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF2F4F2),
       appBar: _buildAppBar(context, ref, initialData),
       body: transactionAsync.when(
         data: (transactionData) {
@@ -218,9 +219,20 @@ class PickupCodeScreen extends ConsumerWidget {
     return AppBar(
       backgroundColor: Colors.white,
       elevation: 0,
-      leading: IconButton(
-        icon: const Icon(Icons.close, color: Colors.black),
-        onPressed: () => Navigator.pop(context),
+      leadingWidth: 70,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 20.0, top: 8, bottom: 8),
+        child: InkWell(
+          onTap: () => Navigator.pop(context),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF2F4F2),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Icon(Icons.close, color: Colors.black, size: 20),
+          ),
+        ),
       ),
       title: const Text(
         "Pickup Details",
@@ -232,10 +244,20 @@ class PickupCodeScreen extends ConsumerWidget {
       ),
       actions: [
         if (donationId != null && donationId.isNotEmpty)
-          IconButton(
-            icon: const Icon(Icons.chat_bubble_outline, color: Colors.black),
-            onPressed: () =>
-                _navigateToChat(context, ref, donationId, title, imageUrl),
+          Padding(
+            padding: const EdgeInsets.only(right: 20.0, top: 8, bottom: 8),
+            child: InkWell(
+              onTap: () => _navigateToChat(context, ref, donationId, title, imageUrl),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF2F4F2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.chat_bubble_outline, color: Color(0xFF4B5563), size: 20),
+              ),
+            ),
           ),
       ],
       centerTitle: true,
@@ -309,54 +331,62 @@ class _PickupCodeContent extends StatelessWidget {
         data['donationId']?.toString() ?? data['donation_id']?.toString();
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
       child: Column(
         children: [
           _buildConfirmationHeader(),
-          const SizedBox(height: 40),
-          _PickupCodeCard(
-            pickupCode: pickupCode,
-            timeRemaining: timeRemaining,
-            isSyncing: isSyncing && pickupCode == null,
-            onCopy: () => _copyCode(context, pickupCode),
-            onShare: () => _shareDetails(context, title, pickupCode, address),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                _PickupCodeCard(
+                  pickupCode: pickupCode,
+                  timeRemaining: timeRemaining,
+                  isSyncing: isSyncing && pickupCode == null,
+                  onCopy: () => _copyCode(context, pickupCode),
+                  onShare: () => _shareDetails(context, title, pickupCode, address),
+                ),
+                const SizedBox(height: 24),
+                _DonorCard(
+                  donorName: donorName,
+                  donorPhoto: donorPhoto,
+                  address: address,
+                  donationId: donationId,
+                  itemName: title,
+                  itemImage: imageUrl,
+                ),
+                const SizedBox(height: 32),
+              ],
+            ),
           ),
-          const SizedBox(height: 24),
-          _DonorCard(
-            donorName: donorName,
-            donorPhoto: donorPhoto,
-            address: address,
-            donationId: donationId,
-            itemName: title,
-            itemImage: imageUrl,
-          ),
-          const SizedBox(height: 32),
         ],
       ),
     );
   }
 
   Widget _buildConfirmationHeader() {
-    return Center(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      decoration: const BoxDecoration(
+        color: Color(0xFFE6F4EA),
+      ),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: Color(0xFFE8F5E9),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, color: Color(0xFF4CAF50), size: 32),
-          ),
-          const SizedBox(height: 16),
           const Text(
-            "Reservation Confirmed",
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            "Reservation Confirmed!",
+            style: TextStyle(
+              fontSize: 22, 
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1A1C1E),
+            ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             "Show this code to the donor at pickup",
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(
+              color: Colors.blueGrey.shade600,
+              fontSize: 14,
+            ),
           ),
         ],
       ),
@@ -464,9 +494,9 @@ class _PickupCodeContent extends StatelessWidget {
   void _copyCode(BuildContext context, String? code) {
     if (code == null || code.isEmpty) return;
     Clipboard.setData(ClipboardData(text: code));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text("Code copied to clipboard")));
+    // ScaffoldMessenger.of(
+    //   context,
+    // ).showSnackBar(const SnackBar(content: Text("Code copied to clipboard")));
   }
 
   void _shareDetails(
@@ -477,15 +507,16 @@ class _PickupCodeContent extends StatelessWidget {
   ) {
     if (code == null || code.isEmpty) return;
     final text =
-        "My GiveLocally Pickup Code for $title is: $code\n\nPickup Address: $address";
-    Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text("Details copied for sharing")));
+        "Hey! 👋 Could you grab this GiveLocally item for me?\n\n"
+        "📦 Item: $title\n"
+        "🔑 Pickup Code: $code\n"
+        "📍 Location: $address\n\n"
+        "Just show this code to the donor when you arrive. Thanks! 💚";
+    Share.share(text, subject: 'GiveLocally Pickup Details');
   }
 }
 
-class _PickupCodeCard extends StatelessWidget {
+class _PickupCodeCard extends StatefulWidget {
   final String? pickupCode;
   final String timeRemaining;
   final bool isSyncing;
@@ -501,119 +532,187 @@ class _PickupCodeCard extends StatelessWidget {
   });
 
   @override
+  State<_PickupCodeCard> createState() => _PickupCodeCardState();
+}
+
+class _PickupCodeCardState extends State<_PickupCodeCard> {
+  bool _isCopied = false;
+
+  void _handleCopy() {
+    widget.onCopy();
+    setState(() {
+      _isCopied = true;
+    });
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() {
+          _isCopied = false;
+        });
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    String codeToDisplay = "----";
+    if (!widget.isSyncing && widget.pickupCode != null) {
+      codeToDisplay = widget.pickupCode!;
+    }
+    
+    // Ensure code is exactly 4 characters if we have a valid code, otherwise pad with '-'
+    final digits = codeToDisplay.padRight(4, '-').substring(0, 4).split('');
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFF1F1F1)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 15,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
         children: [
-          const Text(
-            "YOUR PICKUP CODE",
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (isSyncing)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: CircularProgressIndicator(color: Color(0xFF4CAF50)),
-            )
-          else if (pickupCode == null)
-            const Text(
-              "----",
-              style: TextStyle(
-                fontSize: 48,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 8,
-                color: Colors.grey,
-              ),
-            )
-          else
-            Text(
-              pickupCode!.split('').join(' '),
-              style: const TextStyle(
-                fontSize: 48,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 8,
-              ),
-            ),
-          const SizedBox(height: 24),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF3E0),
-              borderRadius: BorderRadius.circular(20),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: const BoxDecoration(
+              color: Color(0xFF1E4B33),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(24),
+                topRight: Radius.circular(24),
+              ),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.access_time,
-                  size: 16,
-                  color: Color(0xFFE65100),
-                ),
-                const SizedBox(width: 4),
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: const [
+                Icon(Icons.qr_code, color: Colors.white, size: 16),
+                SizedBox(width: 8),
                 Text(
-                  "Valid for: $timeRemaining",
-                  style: const TextStyle(
-                    color: Color(0xFFE65100),
-                    fontWeight: FontWeight.w600,
+                  "YOUR PICKUP CODE",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    letterSpacing: 1.5,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: pickupCode != null ? onCopy : null,
-                  icon: const Icon(Icons.copy),
-                  label: const Text("Copy"),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: BorderSide(color: Colors.grey.shade300),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                if (widget.isSyncing)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: CircularProgressIndicator(color: Color(0xFF275C42)),
+                  )
+                else
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: digits.map((digit) {
+                      return Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                        width: 56,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F4EA),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFF2D8C50).withOpacity(0.3), width: 1.5),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          digit,
+                          style: const TextStyle(
+                            fontSize: 36,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF1A1C1E),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF3E0),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.access_time,
+                        size: 16,
+                        color: Color(0xFFE65100),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        "Valid for: ${widget.timeRemaining}",
+                        style: const TextStyle(
+                          color: Color(0xFFE65100),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: pickupCode != null ? onShare : null,
-                  icon: const Icon(Icons.share),
-                  label: const Text("Share"),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4CAF50),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                const SizedBox(height: 32),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: widget.pickupCode != null ? _handleCopy : null,
+                        icon: _isCopied 
+                          ? const Icon(Icons.done_all, size: 18, color: Color(0xFF2D8C50))
+                          : const Icon(Icons.copy, size: 18, color: Color(0xFF1A1C1E)),
+                        label: Text(
+                          _isCopied ? "Copied!" : "Copy Code", 
+                          style: TextStyle(
+                            color: _isCopied ? const Color(0xFF2D8C50) : const Color(0xFF1A1C1E), 
+                            fontWeight: FontWeight.bold, 
+                            fontSize: 14
+                          )
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          backgroundColor: _isCopied ? const Color(0xFFF2F9F2) : Colors.transparent,
+                          side: BorderSide(color: _isCopied ? const Color(0xFF2D8C50).withOpacity(0.5) : Colors.grey.shade300),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: widget.pickupCode != null ? widget.onShare : null,
+                        icon: const Icon(Icons.share, size: 18),
+                        label: const Text("Share", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF275C42),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -642,107 +741,157 @@ class _DonorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
-        borderRadius: BorderRadius.circular(20),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 15,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 24,
-                backgroundImage: donorPhoto.isNotEmpty
-                    ? NetworkImage(donorPhoto)
-                    : null,
-                child: donorPhoto.isEmpty
-                    ? const Icon(Icons.person, size: 24)
-                    : null,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Pickup from",
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      donorName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
+          Padding(
+            padding: const EdgeInsets.all(20),
             child: Row(
               children: [
-                const Icon(
-                  Icons.location_on,
-                  color: Color(0xFF4CAF50),
-                  size: 20,
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: const Color(0xFF275C42),
+                  backgroundImage: donorPhoto.isNotEmpty
+                      ? NetworkImage(donorPhoto)
+                      : null,
+                  child: donorPhoto.isEmpty
+                      ? Text(
+                          donorName.isNotEmpty ? donorName[0].toUpperCase() : 'D',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 20,
+                          ),
+                        )
+                      : null,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 16),
                 Expanded(
-                  child: Text(address, style: const TextStyle(fontSize: 14)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Pickup from",
+                        style: TextStyle(
+                          color: Colors.grey.shade500,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        donorName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Color(0xFF1A1C1E),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: itemImage.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: itemImage,
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 96,
-                        errorWidget: (_, __, ___) => Container(
+          const Divider(height: 1, color: Color(0xFFF1F1F1)),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F4F2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.location_on_outlined,
+                    color: Color(0xFF2D8C50),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    address, 
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1A1C1E),
+                    )
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFF1F1F1)),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: itemImage.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: itemImage,
                           width: 48,
                           height: 48,
-                          color: Colors.grey.shade200,
-                          child: const Icon(Icons.inventory_2, size: 24),
+                          fit: BoxFit.cover,
+                          memCacheWidth: 96,
+                          errorWidget: (_, __, ___) => Container(
+                            width: 48,
+                            height: 48,
+                            color: const Color(0xFFF2F4F2),
+                            child: const Icon(Icons.inventory_2, size: 24, color: Colors.grey),
+                          ),
+                        )
+                      : Container(
+                          width: 48,
+                          height: 48,
+                          color: const Color(0xFFF2F4F2),
+                          child: const Icon(Icons.inventory_2, size: 24, color: Colors.grey),
                         ),
-                      )
-                    : Container(
-                        width: 48,
-                        height: 48,
-                        color: Colors.grey.shade200,
-                        child: const Icon(Icons.inventory_2, size: 24),
-                      ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  itemName,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Item",
+                        style: TextStyle(
+                          color: Colors.grey.shade500,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        itemName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Color(0xFF1A1C1E),
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

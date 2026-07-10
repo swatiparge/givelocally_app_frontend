@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,8 @@ import '../../providers/auth_provider.dart';
 import '../../utils/transaction_debug.dart';
 import '../../utils/pickup_verification_helper.dart';
 import 'verification_success_screen.dart';
+import '../chat/chat_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class CompletePickupScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> donation;
@@ -38,7 +41,12 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
   }
 
   void _onChanged(String value, int index) {
-    if (value.length == 1 && index < 3) {
+    if (value.length > 1) {
+      _controllers[index].text = value.substring(value.length - 1);
+      _controllers[index].selection = const TextSelection.collapsed(offset: 1);
+      value = _controllers[index].text;
+    }
+    if (value.isNotEmpty && index < 3) {
       _focusNodes[index + 1].requestFocus();
     }
     if (value.isEmpty && index > 0) {
@@ -242,6 +250,35 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
       }
 
       if (success) {
+        try {
+          final batch = FirebaseFirestore.instance.batch();
+          
+          // Award karma to donor
+          batch.update(
+            FirebaseFirestore.instance.collection('users').doc(currentUserId),
+            {
+              'karma_points': FieldValue.increment(100),
+              'total_donations': FieldValue.increment(1),
+            },
+          );
+          
+          // Award karma to receiver
+          final receiverId = transactionData['receiverId'];
+          if (receiverId != null) {
+            batch.update(
+              FirebaseFirestore.instance.collection('users').doc(receiverId.toString()),
+              {
+                'karma_points': FieldValue.increment(10),
+                'total_received': FieldValue.increment(1),
+              },
+            );
+          }
+          await batch.commit();
+          debugPrint("✅ Karma points awarded successfully!");
+        } catch (e) {
+          debugPrint("Failed to update karma points locally: $e");
+        }
+
         if (mounted) {
           await Navigator.pushReplacement(
             context,
@@ -337,27 +374,73 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
   @override
   Widget build(BuildContext context) {
     final title = widget.donation['title'] ?? "Item";
-    final area =
-        widget.donation['area'] ??
-        widget.donation['location_name'] ??
-        "Unknown Location";
+    String area = "Unknown Location";
+    final d = widget.donation;
+    if (d['location'] is Map && d['location']['city'] != null) {
+      area = d['location']['city'].toString();
+    } else if (d['city'] != null) {
+      area = d['city'].toString();
+    } else if (d['address'] != null) {
+      area = d['address'].toString().split(',').first;
+    } else if (d['area'] != null) {
+      area = d['area'].toString();
+    } else if (d['location_name'] != null) {
+      area = d['location_name'].toString();
+    }
+    final category =
+        widget.donation['category']?.toString().toUpperCase() ?? "ITEM";
     final images = widget.donation['images'] as List?;
     final imageUrl = (images != null && images.isNotEmpty) ? images.first : "";
 
+    final isCodeComplete = _controllers.every((c) => c.text.isNotEmpty);
+
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF2F4F2),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
+        leadingWidth: 70,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 20.0, top: 8, bottom: 8),
+          child: InkWell(
+            onTap: () => Navigator.pop(context),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF2F4F2),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.arrow_back,
+                color: Colors.black,
+                size: 20,
+              ),
+            ),
+          ),
         ),
-        title: const Text(
-          "Complete Pickup",
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Complete Pickup",
+              style: TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              "Verify receiver's code to handover",
+              style: TextStyle(
+                color: Colors.blueGrey.shade400,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
-        centerTitle: true,
+        centerTitle: false,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -365,26 +448,33 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
           children: [
             // Item Summary Card
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade200),
-                borderRadius: BorderRadius.circular(16),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.04),
+                    blurRadius: 15,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: Row(
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                     child: imageUrl.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: imageUrl,
-                            width: 60,
-                            height: 60,
+                            width: 72,
+                            height: 72,
                             fit: BoxFit.cover,
-                            memCacheWidth: 120,
+                            memCacheWidth: 144,
                           )
                         : Container(
-                            width: 60,
-                            height: 60,
+                            width: 72,
+                            height: 72,
                             color: Colors.grey.shade100,
                             child: const Icon(Icons.image, color: Colors.grey),
                           ),
@@ -394,27 +484,94 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF2F9F2),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.bolt,
+                                    color: Color(0xFF2D8C50),
+                                    size: 12,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    category,
+                                    style: const TextStyle(
+                                      color: Color(0xFF2D8C50),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF2F9F2),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFFBBE5CE),
+                                ),
+                              ),
+                              child: const Text(
+                                "READY",
+                                style: TextStyle(
+                                  color: Color(0xFF2D8C50),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Row(
                           children: [
                             const Icon(
-                              Icons.place,
+                              Icons.location_on_outlined,
                               size: 14,
-                              color: Colors.green,
+                              color: Color(0xFF2D8C50),
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              "Pickup from $area",
+                              area,
                               style: TextStyle(
-                                color: Colors.grey.shade600,
+                                color: Colors.blueGrey.shade400,
                                 fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -425,203 +582,200 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 60),
+            const SizedBox(height: 48),
 
-            // Icon
+            // Icon with glowing background
             Container(
-              padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                color: Color(0xFFE8F5E9),
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    const Color(0xFF1E4B33).withOpacity(0.2),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.4, 1.0],
+                ),
               ),
-              child: const Icon(
-                Icons.lock_open,
-                color: Color(0xFF4CAF50),
-                size: 32,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF1E4B33),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.security, // or verified_user
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 24),
 
             const Text(
               "Ask the receiver:",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: Colors.black,
+              ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               "\"What is your pickup code?\"",
-              style: TextStyle(fontSize: 16, color: Colors.grey),
+              style: TextStyle(
+                fontSize: 16,
+                color: Colors.blueGrey.shade600,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 32),
 
             // OTP Input
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: List.generate(4, (index) => _buildOtpBox(index)),
             ),
-            const SizedBox(height: 100),
+            const SizedBox(height: 32),
+            // Dot indicator removed
 
             // Button
             SizedBox(
               width: double.infinity,
               height: 56,
-              child: ElevatedButton(
+              child: ElevatedButton.icon(
                 onPressed: _isLoading ? null : _verifyAndComplete,
+                icon: Icon(
+                  Icons.verified_user_outlined,
+                  color: isCodeComplete
+                      ? Colors.white
+                      : const Color(0xFF5E9873),
+                  size: 20,
+                ),
+                label: Text(
+                  "Verify & Complete",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: isCodeComplete
+                        ? Colors.white
+                        : const Color(0xFF5E9873),
+                  ),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(
-                    0xFF7CFF7C,
-                  ), // Match design's neon green
-                  foregroundColor: Colors.black,
+                  backgroundColor: isCodeComplete
+                      ? const Color(0xFF1E4B33)
+                      : const Color(0xFFD4E5D9),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(28),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                 ),
-                child: _isLoading
-                    ? const CircularProgressIndicator(color: Colors.black)
-                    : const Text(
-                        "VERIFY & COMPLETE",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             TextButton(
-              onPressed: () {},
-              child: const Text(
+              onPressed: () async {
+                final Uri emailUri = Uri(
+                  scheme: 'mailto',
+                  path: 'support@givelocally.app',
+                  query: 'subject=Issue%20with%20Pickup%20Code',
+                );
+                try {
+                  if (await canLaunchUrl(emailUri)) {
+                    await launchUrl(emailUri);
+                  }
+                } catch (e) {
+                  debugPrint("Could not launch email: $e");
+                }
+              },
+              child: Text(
                 "Having trouble with the code?",
                 style: TextStyle(
-                  color: Colors.grey,
+                  color: Colors.blueGrey.shade400,
+                  fontWeight: FontWeight.w600,
                   decoration: TextDecoration.underline,
+                  decorationColor: Colors.blueGrey.shade400,
+                  decorationStyle: TextDecorationStyle.dashed,
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            // Direct Verification Button (bypasses Cloud Function)
-            TextButton(
-              onPressed: _isLoading
-                  ? null
-                  : () async {
-                      final code = _controllers.map((c) => c.text).join();
-                      if (code.length < 4) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text("Please enter the 4-digit code"),
-                          ),
-                        );
-                        return;
-                      }
+            const SizedBox(height: 32),
 
-                      setState(() => _isLoading = true);
-
-                      try {
-                        final donationId =
-                            widget.donation['id'] ??
-                            widget.donation['donationId'];
-                        final currentUserId = ref.read(userIdProvider);
-
-                        if (donationId == null || currentUserId == null) {
-                          throw Exception("Missing donation ID or user ID");
-                        }
-
-                        await PickupVerificationHelper.verifyPickupDirectly(
-                          donationId: donationId,
-                          pickupCode: code,
-                          userId: currentUserId,
-                        );
-
-                        if (mounted) {
-                          await Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => VerificationSuccessScreen(
-                                donation: widget.donation,
-                              ),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text("Direct verification failed: $e"),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      } finally {
-                        if (mounted) setState(() => _isLoading = false);
-                      }
-                    },
-              child: const Text(
-                "⚠️ Use Direct Verification (bypass Cloud Function)",
-                style: TextStyle(
-                  color: Colors.orange,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            // DEBUG: Show donation details
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(top: 8),
-              decoration: BoxDecoration(
-                color: Colors.yellow.shade50,
-                border: Border.all(color: Colors.orange.shade300),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "DEBUG INFO",
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.orange,
+            // Chat with receiver card
+            InkWell(
+              onTap: () {
+                final donationId =
+                    widget.donation['id'] ??
+                    widget.donation['donationId'] ??
+                    '';
+                if (donationId.isNotEmpty) {
+                  // Navigate to chat
+                  _navigateToChat(donationId, title, imageUrl);
+                }
+              },
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.03),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Consumer(
-                    builder: (context, ref, child) {
-                      final currentUserId = ref.watch(userIdProvider);
-                      return Column(
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF2F9F2),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.chat_bubble_outline,
+                        color: Color(0xFF2D8C50),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            "Donation ID: ${widget.donation['id'] ?? widget.donation['donationId'] ?? 'N/A'}",
-                          ),
-                          Text(
-                            "Donation donorId: ${widget.donation['donorId'] ?? 'N/A'}",
-                          ),
-                          Text(
-                            "Donation userId: ${widget.donation['userId'] ?? 'N/A'}",
-                          ),
-                          Text(
-                            "Current User: ${currentUserId ?? 'Not logged in'}",
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            "Match: ${(widget.donation['donorId'] ?? widget.donation['userId']) == currentUserId ? '✅ YES' : '❌ NO'}",
+                          const Text(
+                            "Chat with receiver",
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color:
-                                  (widget.donation['donorId'] ??
-                                          widget.donation['userId']) ==
-                                      currentUserId
-                                  ? Colors.green
-                                  : Colors.red,
+                              fontSize: 15,
+                              color: Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            "Ask them to resend the pickup code",
+                            style: TextStyle(
+                              color: Colors.blueGrey.shade400,
+                              fontSize: 13,
                             ),
                           ),
                         ],
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: Colors.blueGrey.shade300),
+                  ],
+                ),
               ),
             ),
+
+            // Removed Direct Verification & DEBUG INFO sections
           ],
         ),
       ),
@@ -631,27 +785,64 @@ class _CompletePickupScreenState extends ConsumerState<CompletePickupScreen> {
   Widget _buildOtpBox(int index) {
     final bool hasValue = _controllers[index].text.isNotEmpty;
     return Container(
-      width: 64,
+      width: 72,
       height: 72,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: hasValue ? const Color(0xFF4CAF50) : Colors.grey.shade200,
+          color: hasValue ? const Color(0xFF2D8C50) : const Color(0xFFE5E7EB),
           width: 2,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: TextField(
-        controller: _controllers[index],
-        focusNode: _focusNodes[index],
-        onChanged: (val) => _onChanged(val, index),
-        keyboardType: TextInputType.number,
-        textAlign: TextAlign.center,
-        maxLength: 1,
-        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-        decoration: const InputDecoration(
-          counterText: "",
-          border: InputBorder.none,
+      child: RawKeyboardListener(
+        focusNode: FocusNode(),
+        onKey: (event) {
+          if (event is RawKeyDownEvent && event.logicalKey == LogicalKeyboardKey.backspace) {
+            if (_controllers[index].text.isEmpty && index > 0) {
+              _focusNodes[index - 1].requestFocus();
+            }
+          }
+        },
+        child: TextField(
+          controller: _controllers[index],
+          focusNode: _focusNodes[index],
+          onChanged: (val) => _onChanged(val, index),
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          textAlignVertical: TextAlignVertical.center,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, height: 1.0),
+          decoration: const InputDecoration(
+            counterText: "",
+            border: InputBorder.none,
+            contentPadding: EdgeInsets.zero,
+            isDense: true,
+            hintText: "-",
+            hintStyle: TextStyle(color: Color(0xFFD1D5DB)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _navigateToChat(String donationId, String title, String imageUrl) {
+    final currentUserId = ref.read(userIdProvider);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ChatScreen(
+          donationId: donationId,
+          itemName: title,
+          itemImage: imageUrl,
+          requesterId: currentUserId,
         ),
       ),
     );

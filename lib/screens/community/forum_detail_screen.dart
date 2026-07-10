@@ -6,6 +6,7 @@ import '../../models/forum_comment_model.dart';
 import '../../providers/forum_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/app_header.dart';
+import '../../widgets/community/forum_post_card.dart';
 import '../../services/api_service.dart';
 import '../auth/location_confirmation_screen.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -37,14 +38,12 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
 
     final parentId = _replyingToId;
 
-    // 1. Optimistic UI Updates Instantly
     _commentController.clear();
     setState(() {
       _replyingToId = null;
       _replyingToName = null;
     });
 
-    // Create a local fake comment for instant feedback
     final user = ref.read(userModelProvider).value;
     final fakeComment = ForumComment(
       id: 'optimistic_${DateTime.now().millisecondsSinceEpoch}',
@@ -60,16 +59,14 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
       createdAt: DateTime.now(),
     );
 
-    // Inject the comment into the feed and update counts
     ref.read(forumCommentsProvider(widget.postId).notifier).addCommentLocally(fakeComment);
     ref.read(forumPostDetailProvider(widget.postId).notifier).incrementCommentCountLocally();
     ref.invalidate(forumPostsProvider);
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Comment posted locally! Syncing...')),
+      const SnackBar(content: Text('Comment posted!')),
     );
 
-    // 2. Background Network Request
     ApiService().createForumComment(
       postId: widget.postId,
       body: body,
@@ -93,7 +90,7 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
     final commentsAsync = ref.watch(forumCommentsProvider(widget.postId));
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF6F8F6),
       appBar: AppHeader(
         location: ref.watch(userAreaProvider) ?? "Your Location",
         showBackButton: true,
@@ -121,10 +118,10 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildPostContent(post),
-                        const Divider(thickness: 8, color: Color(0xFFF1F5F9)),
+                        ForumPostCard(post: post, isDetail: true),
                         _buildCommentsHeader(post),
                         _buildCommentsList(commentsAsync),
+                        const SizedBox(height: 20),
                       ],
                     ),
                   ),
@@ -138,115 +135,22 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
     );
   }
 
-  Widget _buildPostContent(ForumPost post) {
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundImage: post.authorProfilePicture != null 
-                  ? NetworkImage(post.authorProfilePicture!) 
-                  : null,
-                child: post.authorProfilePicture == null ? const Icon(Icons.person) : null,
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(post.authorName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  Text('${post.authorKarma} Karma • ${timeago.format(post.createdAt)}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(post.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          Text(post.body, style: const TextStyle(fontSize: 16, height: 1.6, color: Color(0xFF334155))),
-          if (post.images.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            ...post.images.map((img) => Padding(
-              padding: const EdgeInsets.only(bottom: 8.0),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: CachedNetworkImage(imageUrl: img, memCacheWidth: 800),
-              ),
-            )),
-          ],
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              _buildInteractionChip(
-                icon: post.isLikedByMe ? Icons.favorite : Icons.favorite_border,
-                label: post.likeCount.toString(),
-                color: post.isLikedByMe ? Colors.red : const Color(0xFF64748B),
-                onTap: () async {
-                  final result = await ApiService().togglePostLike(post.id);
-                  if (result != null) {
-                    final updatedPost = ForumPost(
-                      id: post.id,
-                      authorId: post.authorId,
-                      authorName: post.authorName,
-                      authorProfilePicture: post.authorProfilePicture,
-                      authorKarma: post.authorKarma,
-                      category: post.category,
-                      title: post.title,
-                      body: post.body,
-                      images: post.images,
-                      city: post.city,
-                      latitude: post.latitude,
-                      longitude: post.longitude,
-                      likeCount: result['likeCount'] ?? result['like_count'] ?? (post.isLikedByMe ? (post.likeCount > 0 ? post.likeCount - 1 : 0) : post.likeCount + 1),
-                      commentCount: post.commentCount,
-                      isLikedByMe: result['isLikedByMe'] ?? result['is_liked_by_me'] ?? !post.isLikedByMe,
-                      createdAt: post.createdAt,
-                      status: post.status,
-                      itemTag: post.itemTag,
-                      metadata: post.metadata,
-                    );
-                    ref.read(forumPostDetailProvider(widget.postId).notifier).updatePostLocally(updatedPost);
-                    ref.read(forumPostsProvider.notifier).updatePostLocally(updatedPost);
-                  }
-                },
-              ),
-              const SizedBox(width: 16),
-              _buildInteractionChip(
-                icon: Icons.chat_bubble_outline,
-                label: post.commentCount.toString(),
-                color: const Color(0xFF64748B),
-                onTap: () {},
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInteractionChip({required IconData icon, required String label, required Color color, required VoidCallback onTap}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: color.withOpacity(0.05), borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
-    );
-  }
-
   Widget _buildCommentsHeader(ForumPost post) {
     return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Text('Comments (${post.commentCount})', 
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      child: Row(
+        children: [
+          const Text('Comments', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1E293B))),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: const BoxDecoration(color: Color(0xFF1E4B33), shape: BoxShape.circle),
+            child: Text('${post.commentCount}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(width: 16),
+          Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1.5)),
+        ],
+      ),
     );
   }
 
@@ -255,7 +159,7 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
       data: (comments) => comments.isEmpty
         ? const Padding(
             padding: EdgeInsets.all(32.0),
-            child: Center(child: Text('No comments yet. Start the conversation!')),
+            child: Center(child: Text('No comments yet. Start the conversation!', style: TextStyle(color: Color(0xFF64748B)))),
           )
         : ListView.builder(
             shrinkWrap: true,
@@ -275,40 +179,55 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
   }
 
   Widget _buildCommentItem(ForumComment comment, {bool isReply = false}) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(isReply ? 50 : 16, 8, 16, 8),
+    return Container(
+      margin: EdgeInsets.fromLTRB(isReply ? 48 : 16, 8, 16, 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               CircleAvatar(
-                radius: 14,
+                radius: 16,
+                backgroundColor: const Color(0xFFB91C1C),
                 backgroundImage: comment.authorProfilePicture != null ? NetworkImage(comment.authorProfilePicture!) : null,
-                child: comment.authorProfilePicture == null ? const Icon(Icons.person, size: 16) : null,
+                child: comment.authorProfilePicture == null ? Text(comment.authorName.isNotEmpty ? comment.authorName[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)) : null,
               ),
-              const SizedBox(width: 8),
-              Text(comment.authorName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(width: 8),
-              Text(timeago.format(comment.createdAt), style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(comment.authorName, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFF1E293B))),
+                  Row(
+                    children: [
+                      const Icon(Icons.access_time, size: 10, color: Colors.grey),
+                      const SizedBox(width: 4),
+                      Text(timeago.format(comment.createdAt), style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(comment.body, style: const TextStyle(fontSize: 14, color: Color(0xFF334155))),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
+          Text(comment.body, style: const TextStyle(fontSize: 14, color: Color(0xFF475569), height: 1.5)),
+          const SizedBox(height: 12),
           Row(
             children: [
               GestureDetector(
                 onTap: () async {
                   await ApiService().toggleCommentLike(widget.postId, comment.id);
-                  // Refresh comments to show new like count/status
                   ref.read(forumCommentsProvider(widget.postId).notifier).loadComments();
                 },
                 child: Row(
                   children: [
                     Icon(comment.isLikedByMe ? Icons.favorite : Icons.favorite_border, size: 14, color: comment.isLikedByMe ? Colors.red : Colors.grey),
                     const SizedBox(width: 4),
-                    Text(comment.likeCount.toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    Text(comment.likeCount.toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                   ],
                 ),
               ),
@@ -324,7 +243,6 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
               ),
             ],
           ),
-          // Sub-replies
           if (comment.replies.isNotEmpty) ...[
             const SizedBox(height: 8),
             ...comment.replies.map((reply) => _buildCommentItem(reply, isReply: true)),
@@ -335,36 +253,63 @@ class _ForumDetailScreenState extends ConsumerState<ForumDetailScreen> {
   }
 
   Widget _buildCommentInput() {
+    final user = ref.read(userModelProvider).value;
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 8 + MediaQuery.of(context).viewInsets.bottom),
-      decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4, offset: const Offset(0, -2))]),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.of(context).viewInsets.bottom),
+      decoration: BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Colors.grey.shade200))),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_replyingToId != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              color: const Color(0xFFF1F5F9),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(8)),
               child: Row(
                 children: [
-                  Text('Replying to $_replyingToName', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                  Text('Replying to $_replyingToName', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                   const Spacer(),
-                  IconButton(icon: const Icon(Icons.close, size: 16), onPressed: () => setState(() { _replyingToId = null; _replyingToName = null; })),
+                  GestureDetector(
+                    onTap: () => setState(() { _replyingToId = null; _replyingToName = null; }),
+                    child: const Icon(Icons.close, size: 16, color: Color(0xFF64748B)),
+                  ),
                 ],
               ),
             ),
           Row(
             children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: const Color(0xFF1E4B33),
+                child: Text(user?.name?.isNotEmpty == true ? user!.name![0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: TextField(
                   controller: _commentController,
-                  decoration: const InputDecoration(hintText: 'Add a comment...', border: InputBorder.none),
+                  decoration: InputDecoration(
+                    hintText: 'Add a comment...',
+                    hintStyle: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w600),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    suffixIcon: const Icon(Icons.sentiment_satisfied_alt, color: Colors.grey),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: Color(0xFFD1E5D5), width: 1.5)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: Color(0xFF22C55E), width: 1.5)),
+                  ),
                   maxLines: null,
                 ),
               ),
-              IconButton(
-                icon: _isSubmitting ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send, color: Color(0xFF22C55E)),
-                onPressed: _isSubmitting ? null : _submitComment,
+              const SizedBox(width: 12),
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: const Color(0xFFE6F4EA),
+                child: IconButton(
+                  icon: _isSubmitting 
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF22C55E))) 
+                    : const Icon(Icons.send_outlined, color: Color(0xFF22C55E), size: 18),
+                  onPressed: _isSubmitting ? null : _submitComment,
+                ),
               ),
             ],
           ),

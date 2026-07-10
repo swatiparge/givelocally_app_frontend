@@ -11,12 +11,14 @@ import '../../providers/profile_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/admin_provider.dart';
 import 'package:givelocally_app/models/user_model.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../routes/app_router.dart';
 import '../auth/profile_setup_screen.dart';
 import 'privacy_settings_screen.dart';
 import 'my_donations_screen.dart';
 import 'received_items_screen.dart';
+import 'transaction_history_screen.dart';
 
 // Use indexed Firestore queries instead of downloading the full collection
 final donationsCountStreamProvider = StreamProvider.family<int, String>((
@@ -119,19 +121,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   _buildBadgesSectionCard(),
                   const SizedBox(height: 16),
                   _buildAccountSettingsCard(),
-                  const SizedBox(height: 16),
-                  // Debug button - temporary
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/admin/debug'),
-                      icon: const Icon(Icons.bug_report),
-                      label: const Text('Debug Admin Access'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.blue,
-                      ),
-                    ),
-                  ),
                   const SizedBox(height: 40),
                 ],
               ),
@@ -556,35 +545,36 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ),
           ),
           const SizedBox(height: 16),
+
           _settingsItem(
-            Icons.history_rounded,
+            Icons.receipt_long_rounded,
             "Transaction History",
             onTap: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => const ReceivedItemsScreen(),
+                  builder: (context) => const TransactionHistoryScreen(),
                 ),
               );
             },
           ),
           _settingsItem(
-            Icons.lock_rounded,
-            "Privacy Settings",
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const PrivacySettingsScreen(),
-                ),
+            Icons.support_agent_rounded,
+            "Support",
+            onTap: () async {
+              final Uri emailLaunchUri = Uri(
+                scheme: 'mailto',
+                path: 'support@givelocally.in',
               );
+              if (await canLaunchUrl(emailLaunchUri)) {
+                await launchUrl(emailLaunchUri);
+              }
             },
           ),
-          _settingsItem(Icons.gavel_rounded, "Dispute Center", onTap: () {}),
           _settingsItem(Icons.payment_rounded, "Payment Methods", onTap: () {}),
           _buildNotificationSettingsItem(),
-          // Admin section - only show if user is admin
-          _buildAdminSection(),
+          // Admin section hidden as requested
+          // _buildAdminSection(),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Divider(color: Color(0xFFF1F1F1)),

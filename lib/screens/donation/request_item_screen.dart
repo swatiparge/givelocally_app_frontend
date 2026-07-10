@@ -167,7 +167,7 @@ class _RequestItemScreenState extends ConsumerState<RequestItemScreen> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(color: Colors.grey, fontSize: 16)),
         ),
-        leadingWidth: 80,
+        leadingWidth: 100,
         title: const Text('Request Item', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
@@ -426,17 +426,7 @@ class _RequestItemScreenState extends ConsumerState<RequestItemScreen> {
                       ],
                     ),
             ),
-            const SizedBox(height: 16),
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'A small refundable Promise-Fee applies upon pickup acceptance to prevent no-shows.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey, fontSize: 11),
-                ),
-              ),
-            ),
+
           ],
         ),
       ),

@@ -167,24 +167,22 @@ class UrgentBloodRequestCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         if (!isPostedByMe)
-                          ElevatedButton(
-                            onPressed: () => context.goToDonationDetail(donation),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isCritical ? Colors.red.shade600 : Colors.blue.shade600,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              minimumSize: const Size(0, 28),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              shape: RoundedRectangleBorder(
+                          InkWell(
+                            onTap: () => context.goToDonationDetail(donation),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isCritical ? Colors.red.shade50 : Colors.blue.shade50,
                                 borderRadius: BorderRadius.circular(14),
                               ),
-                            ),
-                            child: const Text(
-                              "Donate",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 11,
+                              child: Text(
+                                "Respond",
+                                style: TextStyle(
+                                  color: isCritical ? Colors.red.shade700 : Colors.blue.shade700,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
                           ),

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
+import '../../routes/app_router.dart';
 import '../../providers/providers.dart';
 import '../../providers/chat_provider.dart';
 
@@ -29,11 +33,52 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _isSending = false;
   bool _initialized = false;
   late ChatParams _chatParams;
+  Map<String, dynamic>? _donationData;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _fetchDonationData();
+  }
+
+  Future<void> _fetchDonationData() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('donations')
+          .doc(widget.donationId)
+          .get();
+      if (doc.exists && mounted) {
+        final data = doc.data() as Map<String, dynamic>;
+        
+        try {
+          final permission = await Geolocator.checkPermission();
+          if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+            final position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+            double? itemLat;
+            double? itemLng;
+            final location = data['location'];
+            if (location is GeoPoint) {
+              itemLat = location.latitude;
+              itemLng = location.longitude;
+            } else if (location is Map) {
+              itemLat = (location['_latitude'] ?? location['latitude']) as double?;
+              itemLng = (location['_longitude'] ?? location['longitude']) as double?;
+            }
+            if (itemLat != null && itemLng != null) {
+              final distInMeters = Geolocator.distanceBetween(position.latitude, position.longitude, itemLat, itemLng);
+              data['distance_km'] = distInMeters / 1000.0;
+            }
+          }
+        } catch (_) {}
+
+        setState(() {
+          _donationData = data;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching donation data: $e');
+    }
   }
 
   @override
@@ -127,10 +172,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final currentUserId = ref.watch(userIdProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9F9F9),
+      backgroundColor: const Color(0xFFF0F5F2), // Light greenish-grey background
       appBar: _buildAppBar(),
       body: Column(
         children: [
+          _buildStickyHeader(),
           Expanded(
             child: messagesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -140,8 +186,194 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   : _buildMessageList(messages, currentUserId),
             ),
           ),
+          _buildSuggestionsRow(),
           _buildMessageComposer(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStickyHeader() {
+    String distanceStr = "Nearby";
+    if (_donationData != null) {
+      final distVal = _donationData!['distance_km'] ?? _donationData!['distance'];
+      if (distVal != null && distVal is num) {
+        final double d = distVal.toDouble();
+        distanceStr = d < 1
+            ? "${(d * 1000).toStringAsFixed(0)}m away"
+            : "${d.toStringAsFixed(1)}km away";
+      } else {
+        distanceStr = _donationData!['city'] ?? "Nearby";
+      }
+    }
+
+    return InkWell(
+      onTap: () {
+        if (_donationData != null) {
+          final extraData = {
+            ..._donationData!,
+            'id': widget.donationId,
+          };
+          context.push(AppRouter.donationDetail, extra: extraData);
+        }
+      },
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: Colors.grey.shade100,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: (widget.itemImage != null && widget.itemImage!.isNotEmpty && widget.itemImage!.startsWith('http'))
+                  ? CachedNetworkImage(
+                      imageUrl: widget.itemImage!,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 100,
+                      placeholder: (context, url) => const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF22C55E)))),
+                      errorWidget: (_, __, ___) => const Icon(Icons.inventory_2_outlined, color: Colors.grey),
+                    )
+                  : (_donationData != null && _donationData!['images'] != null && _donationData!['images'].isNotEmpty)
+                      ? CachedNetworkImage(
+                          imageUrl: _donationData!['images'][0],
+                          fit: BoxFit.cover,
+                          memCacheWidth: 100,
+                          placeholder: (context, url) => const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF22C55E)))),
+                          errorWidget: (_, __, ___) => const Icon(Icons.inventory_2_outlined, color: Colors.grey),
+                        )
+                      : const Icon(Icons.inventory_2_outlined, color: Colors.grey),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F5E9),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          (_donationData?['category'] == 'blood' ? 'BLOOD REQUEST' : 'DONATION ITEM').toUpperCase(),
+                          style: const TextStyle(
+                            color: Color(0xFF2E7D32),
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF235340),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'FREE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.itemName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                      color: Color(0xFF111827),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      const Icon(Icons.location_on_outlined, size: 12, color: Colors.grey),
+                      const SizedBox(width: 2),
+                      Text(
+                        distanceStr,
+                        style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.inventory_2_outlined, size: 12, color: Colors.grey),
+                      const SizedBox(width: 2),
+                      Text(
+                        _donationData?['category'] ?? 'Item',
+                        style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.grey),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSuggestionsRow() {
+    final suggestions = ["Sure!", "What time?", "Is 7 PM ok?", "Yes, it's available"];
+    return Container(
+      height: 40,
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        scrollDirection: Axis.horizontal,
+        itemCount: suggestions.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          return InkWell(
+            onTap: () {
+              _textController.text = suggestions[index];
+            },
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE0E0E0)),
+              ),
+              child: Text(
+                suggestions[index],
+                style: const TextStyle(
+                  color: Color(0xFF2E7D32),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -181,12 +413,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   PreferredSizeWidget _buildAppBar() {
+    final String category = _donationData?['category'] ?? 'Donation Item';
     return AppBar(
-      elevation: 1,
-      shadowColor: Colors.black.withOpacity(0.05),
+      elevation: 0,
       backgroundColor: Colors.white,
-      leading: const BackButton(color: Colors.black),
-      titleSpacing: 0,
+      leadingWidth: 64,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 16, top: 8, bottom: 8),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5F5F5),
+            shape: BoxShape.circle,
+          ),
+          child: IconButton(
+            icon: const Icon(Icons.arrow_back, color: Colors.black, size: 20),
+            onPressed: () => Navigator.of(context).pop(),
+            splashRadius: 20,
+          ),
+        ),
+      ),
+      titleSpacing: 12,
       title: Row(
         children: [
           _buildAppBarImage(),
@@ -200,19 +446,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   style: const TextStyle(
                     color: Colors.black,
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w900,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  "Donation Item",
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF22C55E),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$category · Free',
+                      style: const TextStyle(
+                        color: Color(0xFF6B7280),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAppbarIconButton(IconData icon) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        icon: Icon(icon, color: const Color(0xFF2E7D32), size: 20),
+        onPressed: () {},
+        splashRadius: 20,
       ),
     );
   }
@@ -236,6 +517,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               imageUrl: imageUrl,
               fit: BoxFit.cover,
               memCacheWidth: 80,
+              placeholder: (context, url) => const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF22C55E)))),
               errorWidget: (_, __, ___) => const Icon(
                 Icons.inventory_2_outlined,
                 color: Colors.grey,
@@ -304,9 +586,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       child: Container(
         margin: const EdgeInsets.only(top: 4, bottom: 4, left: 80),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: const BoxDecoration(
-          color: Color(0xFF38A84A),
-          borderRadius: BorderRadius.only(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF4CA068), Color(0xFF235340)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(20),
             topRight: Radius.circular(20),
             bottomLeft: Radius.circular(20),
@@ -339,38 +625,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Widget _buildReceivedMessage(Map<String, dynamic> message) {
-    final imageUrl = widget.itemImage;
     return Align(
       alignment: Alignment.centerLeft,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
+            width: 32,
+            height: 32,
+            decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              color: const Color(0xFFE5E7EB),
-              image:
-                  (imageUrl != null &&
-                      imageUrl.isNotEmpty &&
-                      imageUrl.startsWith('http'))
-                  ? DecorationImage(
-                      image: NetworkImage(imageUrl),
-                      fit: BoxFit.cover,
-                    )
-                  : null,
+              color: Color(0xFF235340),
             ),
-            child:
-                (imageUrl == null ||
-                    imageUrl.isEmpty ||
-                    !imageUrl.startsWith('http'))
-                ? const Icon(
-                    Icons.inventory_2_outlined,
-                    size: 14,
-                    color: Colors.grey,
-                  )
-                : null,
+            alignment: Alignment.center,
+            child: const Text(
+              'D',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
           ),
           const SizedBox(width: 8),
           Container(

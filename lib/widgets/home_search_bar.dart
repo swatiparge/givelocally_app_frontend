@@ -40,15 +40,9 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: const Color(0xFFF6F8F5),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8E0), width: 1.5),
       ),
       child: TextField(
         controller: _controller,
@@ -63,7 +57,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
           ),
           prefixIcon: Icon(
             Icons.search,
-            color: Colors.grey.shade400,
+            color: Colors.grey.shade500,
             size: 22,
           ),
           suffixIcon: Row(
@@ -74,10 +68,17 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
                   icon: Icon(Icons.clear, color: Colors.grey.shade400, size: 20),
                   onPressed: _onClear,
                 ),
+              Container(
+                height: 20,
+                width: 1.5,
+                color: const Color(0xFFE2E8E0),
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+              ),
               IconButton(
-                icon: Icon(
+                icon: const Icon(
                   Icons.tune,
-                  color: Colors.grey.shade600,
+                  color: Color(0xFF2E7D32),
+                  size: 20,
                 ),
                 onPressed: widget.onFilterTap,
               ),
@@ -85,7 +86,7 @@ class _HomeSearchBarState extends State<HomeSearchBar> {
             ],
           ),
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 15),
+          contentPadding: const EdgeInsets.symmetric(vertical: 16),
         ),
       ),
     );
