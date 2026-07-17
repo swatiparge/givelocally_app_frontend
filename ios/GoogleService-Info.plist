@@ -9,11 +9,11 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.example.givelocallyApp</string>
+	<string>com.danyifinnovative.givelocally</string>
 	<key>PROJECT_ID</key>
 	<string>givelocally-dev</string>
 	<key>STORAGE_BUCKET</key>
-	<string>givelocally-dev.appspot.com</string>
+	<string>givelocally-dev.firebasestorage.app</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -25,7 +25,7 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:8929213204:ios:1265c0c97ce4a95f9fe001</string>
+	<string>1:8929213204:ios:d958f29c8beb2bbc9fe001</string>
 	<key>DATABASE_URL</key>
 	<string>https://givelocally-dev-default-rtdb.asia-southeast1.firebasedatabase.app</string>
 </dict>

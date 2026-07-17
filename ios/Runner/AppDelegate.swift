@@ -25,4 +25,12 @@ import GoogleMaps
     GeneratedPluginRegistrant.register(with: self)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
+
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    debugPrint("❌ Failed to register for remote notifications (APNs): \(error)")
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+  }
 }

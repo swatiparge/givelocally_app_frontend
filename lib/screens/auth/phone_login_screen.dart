@@ -141,7 +141,7 @@ class _PhoneLoginScreenState extends ConsumerState<PhoneLoginScreen>
           ),
         );
       } else if (mounted) {
-        _showError('Failed to send OTP. Please try again.');
+        _showError(authService.error ?? 'Failed to send OTP. Please try again.');
       }
     } catch (e) {
       if (mounted) {

@@ -16,7 +16,10 @@ class AppCheckConfig {
         debugPrint('🛠️ App Check: Initializing in DEBUG mode...');
         
         await FirebaseAppCheck.instance
-            .activate(androidProvider: AndroidProvider.debug);
+            .activate(
+              androidProvider: AndroidProvider.debug,
+              appleProvider: AppleProvider.debug,
+            );
 
         // Retrieve and print the token with clear instructions
         try {
@@ -29,7 +32,7 @@ class AppCheckConfig {
           debugPrint('👉 ACTION REQUIRED:');
           debugPrint('1. Copy the token above.');
           debugPrint('2. Go to Firebase Console > App Check > Apps.');
-          debugPrint('3. Select your Android app > Manage debug tokens.');
+          debugPrint('3. Select your Android or iOS app > Manage debug tokens.');
           debugPrint('4. Add this token to ensure Auth works in Debug mode.');
           debugPrint('***************************************************');
           

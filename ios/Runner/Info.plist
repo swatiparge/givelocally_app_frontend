@@ -31,12 +31,20 @@
 			<string>firebase</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>app-1-8929213204-ios-1265c0c97ce4a95f9fe001</string>
+				<string>app-1-8929213204-ios-d958f29c8beb2bbc9fe001</string>
 			</array>
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tez</string>
+		<string>phonepe</string>
+		<string>paytmmp</string>
+		<string>upi</string>
+		<string>gpay</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
